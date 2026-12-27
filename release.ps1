@@ -1,7 +1,7 @@
 # Release StashVFS to GitHub and Gitea. No Docker, no CI.
 #   .\release.ps1 -DryRun       build, zip, checksum and manifest into dist\ only
 #   .\release.ps1               release the version in the csproj
-#   .\release.ps1 0.1.1         release a new version
+#   .\release.ps1 0.1.4.0       set a four-number version in the csproj, then release
 #   .\release.ps1 -CleanSlate   replace all history, tags and releases with one commit
 #   .\release.ps1 -PushOnly     push again after a failed push
 #   .\release.ps1 -VerifyOnly   only check the published URLs
@@ -11,7 +11,8 @@ param(
     [switch]$DryRun,
     [switch]$CleanSlate,
     [switch]$PushOnly,
-    [switch]$VerifyOnly
+    [switch]$VerifyOnly,
+    [switch]$UploadOnly
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -46,8 +47,8 @@ if (-not (Test-Path (Join-Path $root '.git'))) { throw 'Not a Git repository. Ru
 
 $csproj = Join-Path $root 'Jellyfin.Plugin.StashVFS\Jellyfin.Plugin.StashVFS.csproj'
 $original = [IO.File]::ReadAllText($csproj)
-if (-not $Version) { $Version = [regex]::Match($original, '<Version>(\d+\.\d+\.\d+)\.').Groups[1].Value }
-if ($Version -notmatch '^\d+\.\d+\.\d+$') { throw 'Use three numbers, for example 0.1.1' }
+if (-not $Version) { $Version = [regex]::Match($original, '<Version>([^<]+)</Version>').Groups[1].Value.Trim() }
+if ($Version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Use four numbers, for example 0.1.4.0 (got '$Version')" }
 $tag = "v$Version"
 $zipName = "StashVFS_$Version.zip"
 
@@ -79,8 +80,8 @@ function Test-Published {
         for ($try = 1; $try -le 6; $try++) {
             try {
                 $parsed = (Invoke-WebRequest "$url`?t=$(Get-Random)" -UseBasicParsing).Content | ConvertFrom-Json
-                $entry = @(@($parsed)[0].versions) | Where-Object { $_.version -eq "$Version.0" }
-                if (-not $entry) { throw "version $Version.0 is not listed yet" }
+                $entry = @(@($parsed)[0].versions) | Where-Object { $_.version -eq "$Version" }
+                if (-not $entry) { throw "version $Version is not listed yet" }
                 $temp = Join-Path $env:TEMP $zipName
                 Invoke-WebRequest $entry.sourceUrl -OutFile $temp -UseBasicParsing
                 $hash = (Get-FileHash $temp -Algorithm MD5).Hash.ToLower()
@@ -110,10 +111,61 @@ function Send-Release {
     }
 }
 
+# ---------------------------------------------------------------- the Releases page
+function Get-Token([string]$variable, [string]$protocol, [string]$server) {
+    $token = [Environment]::GetEnvironmentVariable($variable)
+    if ($token) { return $token }
+    # otherwise the sign-in Git already uses for pushing to this server
+    $lines = @("protocol=$protocol", "host=$server", '') | git credential fill
+    $line = $lines | Where-Object { $_ -like 'password=*' } | Select-Object -First 1
+    if ($line) { return $line.Substring(9) }
+    throw "No token. Set `$env:$variable and run: .\release.ps1 -UploadOnly"
+}
+
+function Publish-Assets {
+    Step 'Releases page'
+    $zip = Join-Path $root "releases\$zipName"
+    if (-not (Test-Path $zip)) { throw "Missing $zip" }
+    foreach ($t in $targets) {
+        try {
+            $github = $t.Base -match '^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/main$'
+            if ($github) {
+                $api = "https://api.github.com/repos/$($Matches[1])/$($Matches[2])"
+                $token = Get-Token 'GITHUB_TOKEN' 'https' 'github.com'
+            } elseif ($t.Base -match '^(https?)://(.+)/([^/]+)/([^/]+)/raw/branch/main$') {
+                $api = "$($Matches[1])://$($Matches[2])/api/v1/repos/$($Matches[3])/$($Matches[4])"
+                $token = Get-Token 'GITEA_TOKEN' $Matches[1] $Matches[2]
+            }
+            $headers = @{ Authorization = "token $token"; 'User-Agent' = 'StashVFS-release' }
+            try {
+                $release = Invoke-RestMethod "$api/releases/tags/$tag" -Headers $headers
+            } catch {
+                $body = @{ tag_name = $tag; name = $tag; body = "StashVFS $Version"; prerelease = $Version.StartsWith('0.') } | ConvertTo-Json
+                $release = Invoke-RestMethod "$api/releases" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
+            }
+            if (@($release.assets) | Where-Object { $_.name -eq $zipName }) {
+                Write-Host "OK   $($t.Remote): $zipName is already attached"
+                continue
+            }
+            if ($github) {
+                $upload = ($release.upload_url -replace '\{.*$', '') + "?name=$zipName"
+                Invoke-RestMethod $upload -Method Post -Headers $headers -ContentType 'application/zip' -InFile $zip | Out-Null
+            } else {
+                & curl.exe -fsS -X POST -H "Authorization: token $token" -F "attachment=@$zip" "$api/releases/$($release.id)/assets?name=$zipName" | Out-Null
+                if ($LASTEXITCODE -ne 0) { throw 'Upload failed' }
+            }
+            Write-Host "OK   $($t.Remote): $zipName attached to release $tag" -ForegroundColor Green
+        } catch {
+            Write-Host "FAIL $($t.Remote) releases page: $($_.Exception.Message)" -ForegroundColor Red
+        }
+    }
+}
+
 if ($VerifyOnly) { Test-Published; return }
+if ($UploadOnly) { Publish-Assets; return }
 if ($PushOnly) {
     if (-not (Invoke-Git tag --list $tag)) { throw "There is no local $tag to push." }
-    Send-Release; Test-Published; return
+    Send-Release; Publish-Assets; Test-Published; return
 }
 
 if (-not $DryRun) {
@@ -123,6 +175,9 @@ if (-not $DryRun) {
         if ((Read-Host 'Type ERASE to continue') -ne 'ERASE') { return }
     } else {
         if (Invoke-Git tag --list $tag) { throw "$tag already exists. Use a higher version." }
+        if ((Test-Path manifest.json) -and ([IO.File]::ReadAllText("$root\manifest.json") -match [regex]::Escape("`"$Version`""))) {
+            throw "manifest.json already lists $Version. Jellyfin would not see an update: raise <Version> in the csproj."
+        }
         foreach ($t in $targets) {
             if (Invoke-Git ls-remote --tags $t.Remote "refs/tags/$tag") { throw "$tag is already on $($t.Remote)." }
         }
@@ -133,7 +188,7 @@ if (-not $DryRun) {
 $out = if ($DryRun) { Join-Path $root 'dist' } else { $root }
 try {
     Step "Build $Version"
-    [IO.File]::WriteAllText($csproj, ($original -replace '<Version>[\d.]+</Version>', "<Version>$Version.0</Version>"), $utf8)
+    [IO.File]::WriteAllText($csproj, ($original -replace '<Version>[\d.]+</Version>', "<Version>$Version</Version>"), $utf8)
     & (Join-Path $root 'build.ps1') -InstallSdk:$InstallSdk
 
     Step 'Zip and checksum'
@@ -158,10 +213,10 @@ try {
         $old = @()
         if (Test-Path $path) {
             $parsed = [IO.File]::ReadAllText($path) | ConvertFrom-Json
-            $old = @(@(@($parsed)[0].versions) | Where-Object { $_ -and $_.version -ne "$Version.0" })
+            $old = @(@(@($parsed)[0].versions) | Where-Object { $_ -and $_.version -ne "$Version" })
         }
         $entry = [ordered]@{
-            version   = "$Version.0"
+            version   = "$Version"
             changelog = "Release $Version"
             targetAbi = '12.4.0.0'
             sourceUrl = "$($t.Base)/releases/$zipName"
@@ -225,4 +280,5 @@ if ($CleanSlate) {
     Send-Release
 }
 
+Publish-Assets
 Test-Published
