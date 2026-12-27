@@ -1,0 +1,94 @@
+using MediaBrowser.Controller.Library;
+using MediaBrowser.Model.Tasks;
+using Microsoft.Extensions.Logging;
+
+namespace Jellyfin.Plugin.StashVFS;
+
+public class SyncTask : IScheduledTask
+{
+    internal static readonly SemaphoreSlim Gate = new(1, 1);
+    private readonly ILibraryManager _library;
+    private readonly IHttpClientFactory _http;
+    private readonly ILogger<SyncTask> _log;
+
+    public SyncTask(ILibraryManager library, IHttpClientFactory http, ILogger<SyncTask> log)
+    {
+        _library = library;
+        _http = http;
+        _log = log;
+    }
+
+    public string Name => "Sync StashVFS";
+    public string Key => "StashVFSSync";
+    public string Description => "Rebuilds the virtual series folders from Stash.";
+    public string Category => "StashVFS";
+
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
+    {
+        new TaskTriggerInfo { Type = TaskTriggerInfoType.IntervalTrigger, IntervalTicks = TimeSpan.FromHours(1).Ticks }
+    };
+
+    public async Task ExecuteAsync(IProgress<double> progress, CancellationToken token)
+    {
+        var config = Plugin.Instance.Configuration;
+
+        await Gate.WaitAsync(token);
+        try
+        {
+            var items = Libraries.Load();
+            if (items.Count == 0)
+            {
+                return; // nothing converted yet
+            }
+
+            ActivityLog.Info(_log, $"Sync started for {items.Count} library(ies)");
+            using var client = new StashClient(_http.CreateClient(), config);
+            var scenes = await client.GetScenes(token);
+            ActivityLog.Info(_log, $"Stash returned {scenes.Count} scenes");
+            if (scenes.Count == 0)
+            {
+                throw new InvalidOperationException("Stash returned no scenes; VFS left untouched.");
+            }
+
+            foreach (var item in items)
+            {
+                var name = Libraries.Find(_library, item.Id)?.Name ?? item.Id;
+                try
+                {
+                    var resolver = new PathResolver(item.Sources);
+                    var root = Libraries.VfsRoot(item.Id);
+                    var plan = Planner.Build(scenes, config, resolver.Resolve, root, out var unmatched);
+                    ActivityLog.Info(_log, $"{name}: {plan.Links.Count} files matched in {string.Join(", ", item.Sources)}; {unmatched} Stash files are elsewhere");
+                    if (plan.Links.Count == 0)
+                    {
+                        ActivityLog.Info(_log, $"{name}: nothing matched, library left unchanged");
+                        continue;
+                    }
+
+                    var changed = await VfsWriter.Apply(root, plan, client, _log, progress, token);
+                    // Always scan after swapping folders; otherwise only when files changed
+                    var swapped = Libraries.Swap(_library, item);
+                    if (swapped || (changed && config.ScanAfterSync))
+                    {
+                        _library.QueueLibraryScan();
+                    }
+
+                    ActivityLog.Info(_log, $"{name}: done, VFS at {root}");
+                }
+                catch (Exception ex)
+                {
+                    ActivityLog.Error(_log, ex, $"{name}: sync failed");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            ActivityLog.Error(_log, ex, "Sync failed");
+            throw;
+        }
+        finally
+        {
+            Gate.Release();
+        }
+    }
+}

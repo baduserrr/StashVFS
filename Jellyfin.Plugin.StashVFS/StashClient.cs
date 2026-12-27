@@ -1,0 +1,63 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Jellyfin.Plugin.StashVFS;
+
+public record Named(string name);
+public record Performer(string id, string name, string image_path);
+public record VideoFile(string path, int? width, int? height);
+public record Paths(string screenshot);
+public record Group(string id, string name, string synopsis, string date, string front_image_path, Named studio,
+    string director, int? rating100, List<Named> tags);
+public record GroupEntry(int? scene_index, Group group);
+public record Scene(string id, string title, string details, string date, int? rating100, List<VideoFile> files,
+    Paths paths, Named studio, List<Named> tags, List<Performer> performers, List<GroupEntry> groups);
+
+public sealed class StashClient : IDisposable
+{
+    private const string Query = "{ findScenes(filter: {per_page: -1}) { scenes { id title details date rating100 "
+        + "files { path width height } paths { screenshot } studio { name } tags { name } performers { id name image_path } "
+        + "groups { scene_index group { id name synopsis date front_image_path studio { name } director rating100 tags { name } } } } } }";
+
+    private readonly HttpClient _http;
+    private readonly string _base;
+
+    public StashClient(HttpClient http, PluginConfiguration config)
+    {
+        _http = http;
+        _http.Timeout = TimeSpan.FromMinutes(5);
+        _base = config.StashUrl.Trim().TrimEnd('/');
+        if (!string.IsNullOrWhiteSpace(config.ApiKey))
+        {
+            _http.DefaultRequestHeaders.Add("ApiKey", config.ApiKey.Trim());
+        }
+    }
+
+    public async Task<List<Scene>> GetScenes(CancellationToken token)
+    {
+        var body = new StringContent(JsonSerializer.Serialize(new { query = Query }), Encoding.UTF8, "application/json");
+        using var response = await _http.PostAsync(_base + "/graphql", body, token);
+        if (!response.IsSuccessStatusCode)
+        {
+            var code = (int)response.StatusCode;
+            throw new InvalidOperationException(code == 401
+                ? "Stash rejected the API key (HTTP 401)"
+                : $"Stash answered HTTP {code} {response.ReasonPhrase} at {_base}/graphql");
+        }
+
+        using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(token));
+        if (json.RootElement.TryGetProperty("errors", out var errors))
+        {
+            throw new InvalidOperationException("Stash: " + errors[0].GetProperty("message").GetString());
+        }
+
+        return json.RootElement.GetProperty("data").GetProperty("findScenes").GetProperty("scenes")
+            .Deserialize<List<Scene>>();
+    }
+
+    // Stash may report itself as localhost: keep its path, use the configured host
+    public Task<byte[]> GetImage(string url, CancellationToken token)
+        => _http.GetByteArrayAsync(_base + new Uri(url).PathAndQuery, token);
+
+    public void Dispose() => _http.Dispose();
+}

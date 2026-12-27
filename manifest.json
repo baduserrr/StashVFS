@@ -1,0 +1,20 @@
+[
+    {
+        "guid":  "6f0c2b1e-8a4d-4f7a-9c53-2d1b7e90a4c8",
+        "name":  "StashVFS",
+        "overview":  "Stash as one series library",
+        "description":  "A virtual file system using Stash as the metadata source. Inspired by Shokofin, Shoko, Stash and Jellyfin.Plugin.Stash.",
+        "owner":  "baduserrr",
+        "category":  "Metadata",
+        "versions":  [
+                         {
+                             "version":  "0.1.2.0",
+                             "changelog":  "Release 0.1.2",
+                             "targetAbi":  "12.4.0.0",
+                             "sourceUrl":  "https://raw.githubusercontent.com/baduserrr/StashVFS/main/releases/StashVFS_0.1.2.zip",
+                             "checksum":  "28e8f836a28e5c5d16fd927dc725a8ec",
+                             "timestamp":  "2026-12-27T17:42:36Z"
+                         }
+                     ]
+    }
+]
