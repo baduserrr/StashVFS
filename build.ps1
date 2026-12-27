@@ -24,6 +24,10 @@ if (-not (Test-Path $dotnet)) {
     }
 }
 
+# Jellyfin translates ${...} in settings pages, which silently breaks scripts written there
+$page = Join-Path $root 'Jellyfin.Plugin.StashVFS\config.html'
+if ([IO.File]::ReadAllText($page).Contains('${')) { throw 'config.html must not contain ${ - put script code in config.js' }
+
 $dist = Join-Path $root 'dist'
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 & $dotnet publish (Join-Path $root 'Jellyfin.Plugin.StashVFS') -c Release -o $dist

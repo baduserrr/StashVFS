@@ -27,6 +27,7 @@ public sealed class StashClient : IDisposable
         _http = http;
         _http.Timeout = TimeSpan.FromMinutes(5);
         _base = config.StashUrl.Trim().TrimEnd('/');
+        if (_base.EndsWith("/graphql", StringComparison.OrdinalIgnoreCase)) _base = _base[..^8];
         if (!string.IsNullOrWhiteSpace(config.ApiKey))
         {
             _http.DefaultRequestHeaders.Add("ApiKey", config.ApiKey.Trim());

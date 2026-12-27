@@ -71,6 +71,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
     public IEnumerable<PluginPageInfo> GetPages() => new[]
     {
-        new PluginPageInfo { Name = "StashVFS", EmbeddedResourcePath = "Jellyfin.Plugin.StashVFS.config.html" }
+        new PluginPageInfo { Name = "StashVFS", EmbeddedResourcePath = "Jellyfin.Plugin.StashVFS.config.html" },
+        new PluginPageInfo { Name = "StashVFS.js", EmbeddedResourcePath = "Jellyfin.Plugin.StashVFS.config.js" }
     };
 }

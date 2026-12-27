@@ -9,9 +9,8 @@ A Shokofin-style virtual file system with Stash as the metadata source. **18+ on
 
 ## Install from the plugin repository
 
-1. Dashboard, Plugins, Repositories, add one of:
-   - GitHub: `https://raw.githubusercontent.com/OWNER/StashVFS/main/manifest.json`
-   - Gitea: `https://GITEA_HOST/OWNER/StashVFS/raw/branch/main/manifest-gitea.json`
+1. Dashboard, Plugins, Repositories, add:
+   - GitHub: `https://raw.githubusercontent.com/baduserrr/StashVFS/main/manifest.json`
 2. Catalog, **StashVFS**, Install, then restart Jellyfin.
 
 ## Build and install by hand
