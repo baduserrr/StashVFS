@@ -28,6 +28,12 @@ if (-not (Test-Path $dotnet)) {
 $page = Join-Path $root 'Jellyfin.Plugin.StashVFS\config.html'
 if ([IO.File]::ReadAllText($page).Contains('${')) { throw 'config.html must not contain ${ - put script code in config.js' }
 
+# Stale output from older .NET versions must not linger
+foreach ($old in 'bin', 'obj') {
+    $folder = Join-Path $root "Jellyfin.Plugin.StashVFS\$old"
+    if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
+}
+
 $dist = Join-Path $root 'dist'
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
 & $dotnet publish (Join-Path $root 'Jellyfin.Plugin.StashVFS') -c Release -o $dist

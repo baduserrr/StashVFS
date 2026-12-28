@@ -1,42 +1,60 @@
 <div id="stashVFSPage" data-role="page" class="page type-interior pluginConfigurationPage"
-    data-controller="__plugin/StashVFS.js" data-require="emby-input,emby-button,emby-checkbox,emby-select">
+    data-controller="__plugin/StashVFS.js" data-require="emby-input,emby-button,emby-checkbox">
+    <style>
+        #stashVFSPage .tabs {display: flex; gap: .5em; margin-bottom: 1.5em;}
+        #stashVFSPage .tabs button.on {background: #00a4dc; color: #fff;}
+        #stashVFSPage .card2 {display: flex; flex-wrap: wrap; align-items: center; gap: .75em; padding: 1em; margin-bottom: .75em; border: 1px solid rgba(128,128,128,.35); border-radius: .5em;}
+        #stashVFSPage .card2 .grow {flex: 1 1 12em;}
+        #stashVFSPage .badge2 {font-size: .8em; opacity: .75;}
+        #stashVFSPage pre {white-space: pre-wrap; word-break: break-word;}
+    </style>
     <div data-role="content">
         <div class="content-primary">
             <h2>StashVFS</h2>
-            <p>Disclaimer: this is AI slop, created using Claude AI. It has not had an independent security review. Use
-                it at your own risk.</p>
-            <p>Inspired by <a is="emby-linkbutton" class="button-link" href="https://github.com/ShokoAnime/Shokofin" target="_blank">Shokofin</a>,
+            <div class="tabs">
+                <button is="emby-button" type="button" class="raised" data-tab="libraries"><span>Libraries</span></button>
+                <button is="emby-button" type="button" class="raised" data-tab="settings"><span>Settings</span></button>
+                <button is="emby-button" type="button" class="raised" data-tab="log"><span>Log</span></button>
+            </div>
+            <section data-panel="libraries">
+                <p>Turn a library into one series library built from Stash. Your video files are never changed.</p>
+                <div id="Libraries">Loading...</div>
+                <p id="Status" role="status"></p>
+            </section>
+            <section data-panel="settings" style="display:none">
+                <form id="stashVFSForm">
+                    <h3>Connection</h3>
+                    <div class="inputContainer"><input is="emby-input" id="StashUrl" type="text" label="Stash URL" />
+                        <div class="fieldDescription">e.g. http://192.168.1.10:9999</div>
+                    </div>
+                    <div class="inputContainer"><input is="emby-input" id="ApiKey" type="password" label="Stash API key" /></div>
+                    <button is="emby-button" type="button" id="TestButton" class="raised"><span>Test connection</span></button>
+                    <pre id="TestResult"></pre>
+                    <h3>Scene tags</h3>
+                    <div class="inputContainer"><input is="emby-input" id="SpecialTag" type="text" label="Specials tag" />
+                        <div class="fieldDescription">Scenes with this tag go to Season 00</div>
+                    </div>
+                    <div class="inputContainer"><input is="emby-input" id="ExtraTag" type="text" label="Extras tag" />
+                        <div class="fieldDescription">Scenes in a group with this tag become extras</div>
+                    </div>
+                    <div class="inputContainer"><input is="emby-input" id="TrailerTag" type="text" label="Trailer tag" />
+                        <div class="fieldDescription">Scenes in a group with this tag become trailers</div>
+                    </div>
+                    <h3>Appearance and scans</h3>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="PerformerPosters" /><span>Portrait posters for single scenes (performer photo)</span></label>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ScanAfterSync" /><span>Scan libraries after changes</span></label>
+                    <button is="emby-button" type="submit" class="raised button-submit block"><span>Save settings</span></button>
+                </form>
+            </section>
+            <section data-panel="log" style="display:none">
+                <button is="emby-button" type="button" id="RefreshLog" class="raised"><span>Refresh</span></button>
+                <pre id="Log"></pre>
+            </section>
+            <p class="fieldDescription">Disclaimer: this is AI slop, created using Claude AI. It has not had an independent security review. Use it at your own risk.
+                Thanks to <a is="emby-linkbutton" class="button-link" href="https://github.com/ShokoAnime/Shokofin" target="_blank">Shokofin</a>,
                 <a is="emby-linkbutton" class="button-link" href="https://github.com/ShokoAnime/ShokoServer" target="_blank">Shoko</a>,
                 <a is="emby-linkbutton" class="button-link" href="https://github.com/stashapp/stash" target="_blank">Stash</a> and
                 <a is="emby-linkbutton" class="button-link" href="https://github.com/DirtyRacer1337/Jellyfin.Plugin.Stash" target="_blank">Jellyfin.Plugin.Stash</a>.</p>
-            <form id="stashVFSForm">
-                <div class="inputContainer"><input is="emby-input" id="StashUrl" type="text" label="Stash URL" />
-                    <div class="fieldDescription">e.g. http://stash:9999</div>
-                </div>
-                <div class="inputContainer"><input is="emby-input" id="ApiKey" type="password" label="Stash API key" />
-                    <div class="fieldDescription"></div>
-                </div>
-                <button is="emby-button" type="button" id="TestButton" class="raised block"><span>Test Connection</span></button>
-                <div id="TestResult" style="white-space: pre-wrap; margin-bottom: 1.5em;"></div>
-                <div class="inputContainer"><input is="emby-input" id="SpecialTag" type="text" label="Specials tag" />
-                    <div class="fieldDescription">Scenes with this tag go to Season 00</div>
-                </div>
-                <div class="inputContainer"><input is="emby-input" id="ExtraTag" type="text" label="Extras tag" />
-                    <div class="fieldDescription">Scenes in a group with this tag become extras</div>
-                </div>
-                <div class="inputContainer"><input is="emby-input" id="TrailerTag" type="text" label="Trailer tag" />
-                    <div class="fieldDescription">Scenes in a group with this tag become trailers</div>
-                </div>
-                <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox"
-                        id="ScanAfterSync" /><span>Scan libraries after changes</span></label>
-                <button is="emby-button" type="submit" class="raised button-submit block"><span>Save</span></button>
-            </form>
-            <h3>Libraries</h3>
-            <div class="selectContainer"><select is="emby-select" id="Library" label="Library"></select></div>
-            <button is="emby-button" type="button" id="RunButton" class="raised button-submit block"><span>Convert and run VFS</span></button>
-            <button is="emby-button" type="button" id="RestoreButton" class="button-link" style="display:none"><span>Restore original folders</span></button>
-            <h3>Log</h3>
-            <pre id="Log" style="white-space: pre-wrap; word-break: break-word; max-height: 20em; overflow: auto;"></pre>
         </div>
     </div>
 </div>

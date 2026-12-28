@@ -50,6 +50,28 @@ $original = [IO.File]::ReadAllText($csproj)
 if (-not $Version) { $Version = [regex]::Match($original, '<Version>([^<]+)</Version>').Groups[1].Value.Trim() }
 if ($Version -notmatch '^\d+\.\d+\.\d+\.\d+$') { throw "Use four numbers, for example 0.1.4.0 (got '$Version')" }
 $tag = "v$Version"
+
+# Notes for this version come from CHANGELOG.md
+$changelog = Join-Path $root 'CHANGELOG.md'
+$text = if (Test-Path $changelog) { [IO.File]::ReadAllText($changelog) } else { "# Changelog`n" }
+# single quotes: in double quotes PowerShell would run "$(...)" as a command
+$pattern = '(?ms)^## ' + [regex]::Escape($Version) + '[ \t]*\r?$(.*?)(?=^## |\z)'
+$notes = [regex]::Match($text, $pattern).Groups[1].Value.Trim()
+if (-not $notes) {
+    if ($VerifyOnly -or $UploadOnly -or $PushOnly) {
+        $notes = "StashVFS $Version"
+    } else {
+        $last = git describe --tags --abbrev=0
+        $range = if ($last) { "$last..HEAD" } else { 'HEAD' }
+        $draft = (@(git log $range --pretty=format:"- %s") -join "`n")
+        if (-not $draft) { $draft = '- Describe what changed' }
+        $entry = "## $Version`n`n$draft`n`n"
+        $at = $text.IndexOf("`n## ")
+        $text = if ($at -ge 0) { $text.Insert($at + 1, $entry) } else { "$($text.TrimEnd())`n`n$entry" }
+        [IO.File]::WriteAllText($changelog, $text, $utf8)
+        throw "Added a draft for $Version to CHANGELOG.md. Edit it, save, and run the release again."
+    }
+}
 $zipName = "StashVFS_$Version.zip"
 
 $targets = @()
@@ -140,7 +162,7 @@ function Publish-Assets {
             try {
                 $release = Invoke-RestMethod "$api/releases/tags/$tag" -Headers $headers
             } catch {
-                $body = @{ tag_name = $tag; name = $tag; body = "StashVFS $Version"; prerelease = $Version.StartsWith('0.') } | ConvertTo-Json
+                $body = @{ tag_name = $tag; name = $tag; body = $notes; prerelease = $Version.StartsWith('0.') } | ConvertTo-Json
                 $release = Invoke-RestMethod "$api/releases" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
             }
             if (@($release.assets) | Where-Object { $_.name -eq $zipName }) {
@@ -217,7 +239,7 @@ try {
         }
         $entry = [ordered]@{
             version   = "$Version"
-            changelog = "Release $Version"
+            changelog = $notes
             targetAbi = '12.4.0.0'
             sourceUrl = "$($t.Base)/releases/$zipName"
             checksum  = $checksum

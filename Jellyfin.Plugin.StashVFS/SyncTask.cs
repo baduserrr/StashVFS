@@ -68,6 +68,7 @@ public class SyncTask : IScheduledTask
                     var changed = await VfsWriter.Apply(root, plan, client, _log, progress, token);
                     // Always scan after swapping folders; otherwise only when files changed
                     var swapped = Libraries.Swap(_library, item);
+                    Libraries.UseStashOnly(_library, item, _log);
                     if (swapped || (changed && config.ScanAfterSync))
                     {
                         _library.QueueLibraryScan();

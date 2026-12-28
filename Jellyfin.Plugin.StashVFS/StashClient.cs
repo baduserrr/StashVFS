@@ -15,7 +15,7 @@ public record Scene(string id, string title, string details, string date, int? r
 
 public sealed class StashClient : IDisposable
 {
-    private const string Query = "{ findScenes(filter: {per_page: -1}) { scenes { id title details date rating100 "
+    private const string ScenesQuery = "{ findScenes(filter: {per_page: -1}) { scenes { id title details date rating100 "
         + "files { path width height } paths { screenshot } studio { name } tags { name } performers { id name image_path } "
         + "groups { scene_index group { id name synopsis date front_image_path studio { name } director rating100 tags { name } } } } } }";
 
@@ -35,8 +35,11 @@ public sealed class StashClient : IDisposable
     }
 
     public async Task<List<Scene>> GetScenes(CancellationToken token)
+        => (await Query(ScenesQuery, null, token)).GetProperty("findScenes").GetProperty("scenes").Deserialize<List<Scene>>();
+
+    public async Task<JsonElement> Query(string query, object variables, CancellationToken token)
     {
-        var body = new StringContent(JsonSerializer.Serialize(new { query = Query }), Encoding.UTF8, "application/json");
+        var body = new StringContent(JsonSerializer.Serialize(new { query, variables }), Encoding.UTF8, "application/json");
         using var response = await _http.PostAsync(_base + "/graphql", body, token);
         if (!response.IsSuccessStatusCode)
         {
@@ -52,9 +55,11 @@ public sealed class StashClient : IDisposable
             throw new InvalidOperationException("Stash: " + errors[0].GetProperty("message").GetString());
         }
 
-        return json.RootElement.GetProperty("data").GetProperty("findScenes").GetProperty("scenes")
-            .Deserialize<List<Scene>>();
+        return json.RootElement.GetProperty("data").Clone();
     }
+
+    public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken token)
+        => _http.GetAsync(_base + new Uri(url).PathAndQuery, token);
 
     // Stash may report itself as localhost: keep its path, use the configured host
     public Task<byte[]> GetImage(string url, CancellationToken token)

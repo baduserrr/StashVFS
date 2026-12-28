@@ -1,4 +1,5 @@
 using System.Text.Json;
+using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Configuration;
 using MediaBrowser.Model.Entities;
@@ -10,6 +11,12 @@ public class Converted
 {
     public string Id { get; set; }
     public List<string> Sources { get; set; } = new(); // the library's original folders
+
+    // Library settings as they were, saved when online metadata is switched off
+    public bool SettingsSaved { get; set; }
+    public TypeOptions[] TypeOptions { get; set; }
+    public string[] MetadataSavers { get; set; }
+    public bool SaveLocalMetadata { get; set; }
 }
 
 // Which libraries use the VFS. Kept in its own file so saving the settings page cannot erase it.
@@ -92,6 +99,45 @@ public static class Libraries
         return changed;
     }
 
+    // Only the NFO files (from Stash) may describe a converted library
+    public static void UseStashOnly(ILibraryManager library, Converted item, ILogger log)
+    {
+        if (library.GetItemById(Guid.Parse(item.Id)) is not CollectionFolder folder) return;
+        var options = library.GetLibraryOptions(folder);
+        if (!item.SettingsSaved)
+        {
+            item.TypeOptions = options.TypeOptions;
+            item.MetadataSavers = options.MetadataSavers;
+            item.SaveLocalMetadata = options.SaveLocalMetadata;
+            item.SettingsSaved = true;
+            var list = Load();
+            list.RemoveAll(c => c.Id == item.Id);
+            list.Add(item);
+            Save(list);
+            ActivityLog.Info(log, $"Online metadata switched off for {folder.Name}");
+        }
+
+        options.TypeOptions = new[] { "Series", "Season", "Episode", "Movie" }.Select(type => new TypeOptions
+        {
+            Type = type,
+            MetadataFetchers = Array.Empty<string>(),
+            ImageFetchers = Array.Empty<string>()
+        }).ToArray();
+        options.MetadataSavers = Array.Empty<string>();
+        options.SaveLocalMetadata = false;
+        folder.UpdateLibraryOptions(options);
+    }
+
+    private static void RestoreSettings(ILibraryManager library, Converted item)
+    {
+        if (!item.SettingsSaved || library.GetItemById(Guid.Parse(item.Id)) is not CollectionFolder folder) return;
+        var options = library.GetLibraryOptions(folder);
+        options.TypeOptions = item.TypeOptions;
+        options.MetadataSavers = item.MetadataSavers;
+        options.SaveLocalMetadata = item.SaveLocalMetadata;
+        folder.UpdateLibraryOptions(options);
+    }
+
     public static void Restore(ILibraryManager library, string id, ILogger log)
     {
         SyncTask.Gate.Wait();
@@ -127,6 +173,7 @@ public static class Libraries
                 {
                     library.RemoveMediaPath(folder.Name, VfsRoot(id));
                 }
+                RestoreSettings(library, item);
             }
 
             list.Remove(item);
