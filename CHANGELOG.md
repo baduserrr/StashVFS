@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4.1
+
+- Move the manifest back to main
+- Automatically fills in its own URL in the README.
+
 ## 0.1.4.0
 
 - "StashVFS" appears under a library's metadata downloaders.

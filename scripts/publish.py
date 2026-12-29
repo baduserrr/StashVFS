@@ -1,4 +1,4 @@
-"""Runs in GitHub or Gitea Actions after a v* tag: release, zip, and the manifest branch.
+"""Runs in GitHub or Gitea Actions after a v* tag: release, zip, and the manifest on main.
 
 Needs: GITHUB_SERVER_URL, GITHUB_REPOSITORY, GITHUB_REF_NAME, TOKEN. Optional: PUBLIC_URL (Gitea).
 """
@@ -15,11 +15,11 @@ def addresses(server, repo, public=''):
     if server == 'https://github.com':
         return (True, os.environ.get('API_URL') or 'https://api.github.com/repos/' + repo,
                 'https://github.com/%s/releases/download' % repo,
-                'https://raw.githubusercontent.com/%s/manifest/manifest.json' % repo)
+                'https://raw.githubusercontent.com/%s/main/manifest.json' % repo)
     web = (public or server).rstrip('/')
     return (False, os.environ.get('API_URL') or '%s/api/v1/repos/%s' % (server, repo),
             '%s/%s/releases/download' % (web, repo),
-            '%s/%s/raw/branch/manifest/manifest.json' % (web, repo))
+            '%s/%s/raw/branch/main/manifest-gitea.json' % (web, repo))
 
 
 def notes_for(version):
@@ -68,25 +68,57 @@ def git(*args, cwd=ROOT, check=True):
     return subprocess.run(['git', *args], cwd=cwd, check=check, capture_output=True, text=True)
 
 
-def open_manifest_branch(folder):
-    if git('fetch', 'origin', 'manifest', check=False).returncode == 0:
-        git('worktree', 'add', '-B', 'manifest', str(folder), 'FETCH_HEAD')
-    else:
-        git('worktree', 'add', '--detach', str(folder))
-        git('checkout', '--orphan', 'manifest', cwd=folder)
-        git('rm', '-rqf', '.', cwd=folder)
-
-
-def plugin_list(path, github):
-    """The branch's manifest, else the one older releases left on main, else a new one."""
-    for source in (path, ROOT / ('manifest.json' if github else 'manifest-gitea.json')):
-        if source.exists():
-            return json.loads(source.read_text(encoding='utf-8-sig'))
+def new_plugin():
     return [{'guid': '6f0c2b1e-8a4d-4f7a-9c53-2d1b7e90a4c8', 'name': 'StashVFS',
              'overview': 'Stash as one series library',
              'description': 'A virtual file system using Stash as the metadata source. '
                             'Inspired by Shokofin, Shoko, Stash and Jellyfin.Plugin.Stash.',
              'owner': 'baduserrr', 'category': 'Metadata', 'versions': []}]
+
+
+def fill_url(text, url):
+    """Puts this server's URL between the repo-url markers of a README."""
+    block = '<!-- repo-url -->\n\n    %s\n\n<!-- /repo-url -->' % url
+    return re.sub(r'<!-- repo-url -->.*?<!-- /repo-url -->', lambda _: block, text, flags=re.S)
+
+
+def write_readme(folder, github, url):
+    """Each server writes its own file, so the two never conflict when merged on the PC.
+    GitHub shows .github/README.md first; Gitea shows the one in the root."""
+    text = fill_url((folder / 'README.md').read_text(encoding='utf-8'), url)
+    if not github:
+        (folder / 'README.md').write_text(text, encoding='utf-8')
+        return 'README.md'
+    (folder / '.github').mkdir(exist_ok=True)
+    text = re.sub(r'\]\((?!https?:|#|\.\./)', '](../', text)
+    (folder / '.github' / 'README.md').write_text(text, encoding='utf-8')
+    return '.github/README.md'
+
+
+def update_main(work, github, url, entry, tag):
+    name = 'manifest.json' if github else 'manifest-gitea.json'
+    # Releases made while the manifest lived on its own branch are carried over
+    had_branch = git('fetch', 'origin', 'manifest', check=False).returncode == 0
+    old = json.loads(git('show', 'FETCH_HEAD:manifest.json').stdout) if had_branch else []
+    for attempt in (1, 2, 3):
+        folder = work / ('main%d' % attempt)
+        git('fetch', 'origin', 'main')
+        git('worktree', 'add', '--detach', str(folder), 'FETCH_HEAD')
+        path = folder / name
+        plugins = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else new_plugin()
+        versions = {v['version']: v for v in (old[0]['versions'] if old else []) + plugins[0]['versions']}
+        versions[entry['version']] = entry
+        plugins[0]['versions'] = sorted(versions.values(), reverse=True,
+                                        key=lambda v: [int(n) for n in v['version'].split('.')])
+        path.write_text(json.dumps(plugins, indent=2) + '\n', encoding='utf-8')
+        git('add', name, write_readme(folder, github, url), cwd=folder)
+        git('-c', 'user.name=release-bot', '-c', 'user.email=release-bot@localhost',
+            'commit', '--allow-empty', '-qm', 'Manifest for ' + tag, cwd=folder)
+        if git('push', 'origin', 'HEAD:refs/heads/main', cwd=folder, check=attempt == 3).returncode == 0:
+            break
+    if had_branch:
+        git('push', 'origin', '--delete', 'manifest', check=False)
+    return path
 
 
 def main():
@@ -109,25 +141,11 @@ def main():
     release = release_for(api, tag, body, version)
     attach(github, api, release, package)
 
-    # The manifest lives on its own branch, so main never changes behind your back
-    branch = work / 'branch'
-    open_manifest_branch(branch)
-    manifest = branch / 'manifest.json'
-    plugins = plugin_list(manifest, github)
     entry = {'version': version, 'changelog': changes, 'targetAbi': '12.4.0.0',
              'sourceUrl': '%s/%s/%s' % (downloads, tag, package.name),
              'checksum': hashlib.md5(package.read_bytes()).hexdigest(),
              'timestamp': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
-    plugins[0]['versions'] = [entry] + [v for v in plugins[0]['versions'] if v['version'] != version]
-    manifest.write_text(json.dumps(plugins, indent=2) + '\n', encoding='utf-8')
-    (branch / 'README.md').write_text(
-        '# StashVFS plugin repository\n\nAdd this in Jellyfin: Dashboard, Plugins, Repositories.\n\n'
-        '    %s\n' % manifest_url, encoding='utf-8')
-    git('add', 'manifest.json', 'README.md', cwd=branch)
-    if git('diff', '--cached', '--quiet', cwd=branch, check=False).returncode:
-        git('-c', 'user.name=release-bot', '-c', 'user.email=release-bot@localhost',
-            'commit', '-qm', 'Manifest for ' + tag, cwd=branch)
-        git('push', 'origin', 'HEAD:refs/heads/manifest', cwd=branch)
+    manifest = update_main(work, github, manifest_url, entry, tag)
     attach(github, api, release, manifest)
     print('Released %s\nJellyfin repository URL: %s' % (tag, manifest_url))
 

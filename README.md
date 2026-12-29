@@ -15,11 +15,14 @@ in the style of Shokofin. **18+ only. Beta.** Needs Jellyfin 12.4+ and Stash 0.2
 
 ## Install
 
-1. Jellyfin Dashboard, Plugins, Repositories, add the URL for the server you use:
-   - GitHub: `https://raw.githubusercontent.com/<owner>/<repo>/manifest/manifest.json`
-   - Gitea: `https://<host>/<owner>/<repo>/raw/branch/manifest/manifest.json`
+1. Jellyfin Dashboard, Plugins, Repositories, add this URL:
 
-   Each release page shows the exact URL, and so does the README on the `manifest` branch.
+<!-- repo-url -->
+
+    (filled in by the first release)
+
+<!-- /repo-url -->
+
 2. Catalog, **StashVFS**, Install, then restart Jellyfin.
 
 ## Use

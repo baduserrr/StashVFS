@@ -105,10 +105,22 @@ if (-not $CleanSlate -and -not $DryRun -and -not $VerifyOnly -and (Invoke-Git br
 }
 
 # ---------------------------------------------------------------- verify published files
-# Actions keeps the manifest on the "manifest" branch; -Local keeps it on main
 function Get-ManifestUrl($t) {
-    if ($Local) { return "$($t.Base)/$($t.Manifest)" }
-    return ($t.Base -replace '/main$', '/manifest') + '/manifest.json'
+    return "$($t.Base)/$($t.Manifest)"
+}
+
+# Actions commits the manifest on each server; bring those commits in before pushing
+function Sync-Remotes([string]$message) {
+    Step 'Get the manifest commits from the servers'
+    foreach ($t in $targets) {
+        if (-not (Invoke-Git ls-remote --heads $t.Url refs/heads/main)) { continue }
+        Invoke-Git fetch $t.Url main
+        & git merge -m $message FETCH_HEAD
+        if ($LASTEXITCODE -ne 0) {
+            git merge --abort
+            throw "Cannot merge main from $($t.Name). To overwrite that server: git push --force $($t.Name) main"
+        }
+    }
 }
 
 function Test-Published {
@@ -266,6 +278,7 @@ if (-not $Local -and -not $DryRun) {
     [IO.File]::WriteAllText($csproj, ($original -replace '<Version>[\d.]+</Version>', "<Version>$Version</Version>"), $utf8)
     Invoke-Git add -A
     if (Invoke-Git status --porcelain) { Invoke-Git commit -m "Release $tag" }
+    Sync-Remotes "Release $tag"
     Invoke-Git tag $tag
     Send-Release
     Write-Host "`nActions is now building. When it is green, add this URL in Jellyfin:" -ForegroundColor Green
@@ -369,6 +382,7 @@ if ($CleanSlate) {
 } else {
     Invoke-Git add -A
     Invoke-Git commit --allow-empty -m "Release $tag [local]"
+    Sync-Remotes "Release $tag [local]"
     Invoke-Git tag $tag
     Send-Release
 }
