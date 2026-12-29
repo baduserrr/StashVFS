@@ -19,7 +19,7 @@ in the style of Shokofin. **18+ only. Beta.** Needs Jellyfin 12.4+ and Stash 0.2
 
 <!-- repo-url -->
 
-    (filled in by the first release)
+    https://git.sangserver.com/baduserrr/StashVFS/raw/branch/main/manifest-gitea.json
 
 <!-- /repo-url -->
 
