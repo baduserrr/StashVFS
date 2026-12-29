@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text.Json;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Providers;
@@ -10,7 +11,7 @@ public record NameOnly(string name);
 public record StashPerformer(string id, string name, string disambiguation, string details, string gender, string birthdate,
     string death_date, string country, string ethnicity, string eye_color, string hair_color, int? height_cm, int? weight,
     string measurements, string fake_tits, string tattoos, string piercings, string image_path, List<string> alias_list,
-    List<NameOnly> tags);
+    List<NameOnly> tags, int? rating100, List<string> urls);
 public record StashStudio(string id, string name, string image_path);
 
 // Artist pages and studio images come from Stash
@@ -25,7 +26,7 @@ public static class StashLookup
         using var client = Client(http);
         var data = await client.Query("query($name:String!){findPerformers(filter:{per_page:1},performer_filter:{name:{value:$name,modifier:EQUALS}}){performers{"
             + "id name disambiguation details gender birthdate death_date country ethnicity eye_color hair_color height_cm weight "
-            + "measurements fake_tits tattoos piercings image_path alias_list tags{name}}}}", new { name }, token);
+            + "measurements fake_tits tattoos piercings image_path alias_list tags{name} rating100 urls}}}", new { name }, token);
         return data.GetProperty("findPerformers").GetProperty("performers").Deserialize<List<StashPerformer>>().FirstOrDefault();
     }
 
@@ -52,29 +53,57 @@ public class StashPersonProvider : IRemoteMetadataProvider<Person, PersonLookupI
         var result = new MetadataResult<Person> { Item = new Person() };
         if (p == null) return result;
 
+        result.Item.Name = info.Name;
+        Fill(result.Item, p);
+        result.HasMetadata = true;
+        return result;
+    }
+
+    // Everything Jellyfin has a field for goes into that field; the rest goes into the overview
+    internal static void Fill(Person person, StashPerformer p)
+    {
+        var gender = Words(p.gender);
         var facts = new (string Label, string Value)[]
         {
-            ("Gender", p.gender), ("Measurements", p.measurements), ("Height", p.height_cm > 0 ? $"{p.height_cm} cm" : null),
-            ("Weight", p.weight > 0 ? $"{p.weight} kg" : null), ("Breasts", p.fake_tits), ("Ethnicity", p.ethnicity),
-            ("Eyes", p.eye_color), ("Hair", p.hair_color), ("Tattoos", p.tattoos), ("Piercings", p.piercings),
+            ("Gender", gender), ("Measurements", p.measurements), ("Height", p.height_cm > 0 ? $"{p.height_cm} cm" : null),
+            ("Weight", p.weight > 0 ? $"{p.weight} kg" : null), ("Breasts", Words(p.fake_tits)), ("Ethnicity", Words(p.ethnicity)),
+            ("Eyes", Words(p.eye_color)), ("Hair", Words(p.hair_color)), ("Tattoos", p.tattoos), ("Piercings", p.piercings),
             ("Also known as", string.Join(", ", p.alias_list ?? new())), ("Note", p.disambiguation)
         };
         var lines = facts.Where(f => !string.IsNullOrWhiteSpace(f.Value)).Select(f => $"{f.Label}: {f.Value}");
-
-        result.Item.Name = info.Name;
-        result.Item.Overview = string.Join("\n\n", new[] { p.details, string.Join("  \n", lines) }.Where(x => !string.IsNullOrWhiteSpace(x)));
+        person.Overview = string.Join("\n\n", new[] { p.details, string.Join("  \n", lines) }.Where(x => !string.IsNullOrWhiteSpace(x)));
         if (DateTime.TryParse(p.birthdate, out var born))
         {
-            result.Item.PremiereDate = born;
-            result.Item.ProductionYear = born.Year;
+            person.PremiereDate = born;
+            person.ProductionYear = born.Year;
         }
 
-        if (DateTime.TryParse(p.death_date, out var died)) result.Item.EndDate = died;
-        if (!string.IsNullOrWhiteSpace(p.country)) result.Item.ProductionLocations = new[] { p.country };
-        result.Item.Tags = (p.tags ?? new()).Select(t => t.name).ToArray();
-        result.Item.ProviderIds[StashLookup.Id] = p.id;
-        result.HasMetadata = true;
-        return result;
+        if (DateTime.TryParse(p.death_date, out var died)) person.EndDate = died;
+        if (!string.IsNullOrWhiteSpace(p.country)) person.ProductionLocations = new[] { Country(p.country) };
+        // Jellyfin has no gender field, so it is also a tag
+        person.Tags = (p.tags ?? new()).Select(t => t.name).Append(gender).Where(t => !string.IsNullOrEmpty(t)).Distinct().ToArray();
+        if (p.rating100 > 0) person.CommunityRating = p.rating100.Value / 10f;
+        if (p.urls?.Count > 0) person.HomePageUrl = p.urls[0];
+        person.ProviderIds[StashLookup.Id] = p.id;
+    }
+
+    // "TRANSGENDER_FEMALE" -> "Transgender Female"; values that are not all capitals stay as typed
+    private static string Words(string value)
+        => string.IsNullOrEmpty(value) || value != value.ToUpperInvariant()
+            ? value
+            : CultureInfo.InvariantCulture.TextInfo.ToTitleCase(value.Replace('_', ' ').ToLowerInvariant());
+
+    private static string Country(string code)
+    {
+        if (code.Length != 2) return code;
+        try
+        {
+            return new RegionInfo(code).EnglishName;
+        }
+        catch (ArgumentException)
+        {
+            return code;
+        }
     }
 
     public async Task<IEnumerable<RemoteSearchResult>> GetSearchResults(PersonLookupInfo searchInfo, CancellationToken cancellationToken)

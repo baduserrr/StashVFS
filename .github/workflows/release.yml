@@ -1,0 +1,25 @@
+# Used by GitHub Actions and by Gitea Actions (Gitea reads .github/workflows too)
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      DOTNET_SYSTEM_GLOBALIZATION_INVARIANT: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build
+        run: |
+          curl -sSfL https://dot.net/v1/dotnet-install.sh | bash -s -- --channel 10.0 --install-dir "$HOME/.dotnet"
+          "$HOME/.dotnet/dotnet" publish Jellyfin.Plugin.StashVFS -c Release -o dist
+      - name: Publish release and manifest
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLIC_URL: ${{ vars.PUBLIC_URL }}
+        run: python3 scripts/publish.py

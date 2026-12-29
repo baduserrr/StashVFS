@@ -18,6 +18,40 @@ public class SyncTask : IScheduledTask
         _log = log;
     }
 
+    private static DateTime _refreshed;
+
+    // Rewrites NFO files and images of converted libraries; folders and scans are left alone
+    public static async Task RefreshFiles(IHttpClientFactory http, ILogger log, CancellationToken token)
+    {
+        await Gate.WaitAsync(token);
+        try
+        {
+            // One refresh of a whole series asks once per episode
+            if (DateTime.UtcNow - _refreshed < TimeSpan.FromSeconds(30)) return;
+            var config = Plugin.Instance.Configuration;
+            using var client = new StashClient(http.CreateClient(), config);
+            var scenes = await client.GetScenes(token);
+            if (scenes.Count == 0) return;
+            foreach (var item in Libraries.Load())
+            {
+                var root = Libraries.VfsRoot(item.Id);
+                var plan = Planner.Build(scenes, config, new PathResolver(item.Sources).Resolve, root, out _);
+                if (plan.Links.Count > 0) await VfsWriter.Apply(root, plan, client, log, new Progress<double>(), token);
+            }
+
+            ActivityLog.Info(log, "Refreshed files from Stash");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            ActivityLog.Error(log, ex, "Refresh from Stash failed; keeping the existing files");
+        }
+        finally
+        {
+            _refreshed = DateTime.UtcNow;
+            Gate.Release();
+        }
+    }
+
     public string Name => "Sync StashVFS";
     public string Key => "StashVFSSync";
     public string Description => "Rebuilds the virtual series folders from Stash.";

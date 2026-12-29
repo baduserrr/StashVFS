@@ -1,10 +1,13 @@
-# Release StashVFS to GitHub and Gitea. No Docker, no CI.
-#   .\release.ps1 -DryRun       build, zip, checksum and manifest into dist\ only
-#   .\release.ps1               release the version in the csproj
-#   .\release.ps1 0.1.4.0       set a four-number version in the csproj, then release
-#   .\release.ps1 -CleanSlate   replace all history, tags and releases with one commit
-#   .\release.ps1 -PushOnly     push again after a failed push
-#   .\release.ps1 -VerifyOnly   only check the published URLs
+# Release StashVFS. By default GitHub / Gitea Actions build and publish.
+#   .\release.ps1              commit, tag and push; Actions does the rest
+#   .\release.ps1 0.1.5.0      set a new version first
+#   .\release.ps1 -Local       backup: build and publish from this PC
+#   .\release.ps1 -DryRun      backup: build, zip and manifest into dist\ only
+#   .\release.ps1 -CleanSlate  backup: replace all remote history with one commit (implies -Local)
+#   .\release.ps1 -PushOnly    push again after a failed push
+#   .\release.ps1 -VerifyOnly  check the published URLs (add -Local for local releases)
+#   .\release.ps1 -UploadOnly  backup: attach releases\ zip to the Releases page
+#   .\release.ps1 -Check       show the servers and test the sign-in
 param(
     [string]$Version,
     [switch]$InstallSdk,
@@ -12,9 +15,12 @@ param(
     [switch]$CleanSlate,
     [switch]$PushOnly,
     [switch]$VerifyOnly,
-    [switch]$UploadOnly
+    [switch]$UploadOnly,
+    [switch]$Check,
+    [switch]$Local
 )
 $ErrorActionPreference = 'Stop'
+if ($CleanSlate -or $UploadOnly) { $Local = $true }
 $root = $PSScriptRoot
 Set-Location $root
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -76,28 +82,40 @@ $zipName = "StashVFS_$Version.zip"
 
 $targets = @()
 foreach ($remote in @(Invoke-Git remote)) {
-    $base = Get-RawBase (Invoke-Git remote get-url $remote)
-    $isGitHub = $base -like 'https://raw.githubusercontent.com/*'
-    $targets += [pscustomobject]@{
-        Remote = $remote; Base = $base
-        Manifest = $(if ($isGitHub) { 'manifest.json' } else { 'manifest-gitea.json' })
+    foreach ($url in @(Invoke-Git remote get-url --push --all $remote)) {
+        $base = Get-RawBase $url
+        if ($targets | Where-Object { $_.Base -eq $base }) { continue }
+        $isGitHub = $base -like 'https://raw.githubusercontent.com/*'
+        $targets += [pscustomobject]@{
+            Name = $remote; Url = $url; Base = $base
+            Manifest = $(if ($isGitHub) { 'manifest.json' } else { 'manifest-gitea.json' })
+        }
     }
 }
 if (-not $targets) { throw 'No remote. Run: git remote add github https://github.com/OWNER/StashVFS.git' }
 if (@($targets.Manifest | Select-Object -Unique).Count -ne $targets.Count) {
     throw 'Keep at most one GitHub remote and one Gitea remote (git remote -v).'
 }
-$targets | ForEach-Object { Write-Host "$($_.Remote): $($_.Base)/$($_.Manifest)" }
+$targets | ForEach-Object { Write-Host "$($_.Name): $($_.Base)/$($_.Manifest)" }
+if (-not ($targets | Where-Object { $_.Manifest -eq 'manifest-gitea.json' })) {
+    Write-Host 'No Gitea address found. To add one: git remote add gitea https://HOST/OWNER/StashVFS.git' -ForegroundColor Yellow
+}
 if (-not $CleanSlate -and -not $DryRun -and -not $VerifyOnly -and (Invoke-Git branch --show-current) -ne 'main') {
     throw 'Switch to the main branch first.'
 }
 
 # ---------------------------------------------------------------- verify published files
+# Actions keeps the manifest on the "manifest" branch; -Local keeps it on main
+function Get-ManifestUrl($t) {
+    if ($Local) { return "$($t.Base)/$($t.Manifest)" }
+    return ($t.Base -replace '/main$', '/manifest') + '/manifest.json'
+}
+
 function Test-Published {
     Step 'Verify the published URLs'
     $failed = $false
     foreach ($t in $targets) {
-        $url = "$($t.Base)/$($t.Manifest)"
+        $url = Get-ManifestUrl $t
         $problem = ''
         for ($try = 1; $try -le 6; $try++) {
             try {
@@ -129,65 +147,101 @@ function Test-Published {
 function Send-Release {
     Step 'Push'
     foreach ($t in $targets) {
-        Invoke-Git push --atomic $t.Remote main "refs/tags/$tag"
+        Invoke-Git push --atomic $t.Url main "refs/tags/$tag"
     }
 }
 
 # ---------------------------------------------------------------- the Releases page
-function Get-Token([string]$variable, [string]$protocol, [string]$server) {
+# GITHUB_TOKEN / GITEA_TOKEN if set, otherwise the sign-in Git already uses for pushing.
+# Git may hold an account password for Gitea, which only works as Basic auth, not as a token.
+function Get-Server($t) {
+    if ($t.Base -match '^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/main$') {
+        $github = $true; $variable = 'GITHUB_TOKEN'
+        $api = "https://api.github.com/repos/$($Matches[1])/$($Matches[2])"
+        $signIn = [uri]'https://github.com'
+    } elseif ($t.Base -match '^(https?)://(.+)/([^/]+)/([^/]+)/raw/branch/main$') {
+        $github = $false; $variable = 'GITEA_TOKEN'
+        $api = "$($Matches[1])://$($Matches[2])/api/v1/repos/$($Matches[3])/$($Matches[4])"
+        $signIn = [uri]$api
+    } else { throw "Unknown server: $($t.Base)" }
+
     $token = [Environment]::GetEnvironmentVariable($variable)
-    if ($token) { return $token }
-    # otherwise the sign-in Git already uses for pushing to this server
-    $lines = @("protocol=$protocol", "host=$server", '') | git credential fill
-    $line = $lines | Where-Object { $_ -like 'password=*' } | Select-Object -First 1
-    if ($line) { return $line.Substring(9) }
-    throw "No token. Set `$env:$variable and run: .\release.ps1 -UploadOnly"
+    if ($token) {
+        $auth = "token $token"
+    } else {
+        $lines = @("protocol=$($signIn.Scheme)", "host=$($signIn.Authority)", '') | git credential fill
+        $user = ($lines | Where-Object { $_ -like 'username=*' } | Select-Object -First 1) -replace '^username=', ''
+        $secret = ($lines | Where-Object { $_ -like 'password=*' } | Select-Object -First 1) -replace '^password=', ''
+        if (-not $secret) { throw "No sign-in saved. Set `$env:$variable" }
+        if ($github) { $auth = "token $secret" }
+        else { $auth = 'Basic ' + [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes("${user}:$secret")) }
+    }
+    return [pscustomobject]@{ GitHub = $github; Api = $api; Headers = @{ Authorization = $auth; 'User-Agent' = 'StashVFS-release' } }
 }
 
-function Publish-Assets {
-    Step 'Releases page'
-    $zip = Join-Path $root "releases\$zipName"
-    if (-not (Test-Path $zip)) { throw "Missing $zip" }
+function Test-Servers {
+    Step 'Server access'
     foreach ($t in $targets) {
         try {
-            $github = $t.Base -match '^https://raw\.githubusercontent\.com/([^/]+)/([^/]+)/main$'
-            if ($github) {
-                $api = "https://api.github.com/repos/$($Matches[1])/$($Matches[2])"
-                $token = Get-Token 'GITHUB_TOKEN' 'https' 'github.com'
-            } elseif ($t.Base -match '^(https?)://(.+)/([^/]+)/([^/]+)/raw/branch/main$') {
-                $api = "$($Matches[1])://$($Matches[2])/api/v1/repos/$($Matches[3])/$($Matches[4])"
-                $token = Get-Token 'GITEA_TOKEN' $Matches[1] $Matches[2]
-            }
-            $headers = @{ Authorization = "token $token"; 'User-Agent' = 'StashVFS-release' }
-            try {
-                $release = Invoke-RestMethod "$api/releases/tags/$tag" -Headers $headers
-            } catch {
-                $body = @{ tag_name = $tag; name = $tag; body = $notes; prerelease = $Version.StartsWith('0.') } | ConvertTo-Json
-                $release = Invoke-RestMethod "$api/releases" -Method Post -Headers $headers -ContentType 'application/json' -Body $body
-            }
-            if (@($release.assets) | Where-Object { $_.name -eq $zipName }) {
-                Write-Host "OK   $($t.Remote): $zipName is already attached"
-                continue
-            }
-            if ($github) {
-                $upload = ($release.upload_url -replace '\{.*$', '') + "?name=$zipName"
-                Invoke-RestMethod $upload -Method Post -Headers $headers -ContentType 'application/zip' -InFile $zip | Out-Null
-            } else {
-                & curl.exe -fsS -X POST -H "Authorization: token $token" -F "attachment=@$zip" "$api/releases/$($release.id)/assets?name=$zipName" | Out-Null
-                if ($LASTEXITCODE -ne 0) { throw 'Upload failed' }
-            }
-            Write-Host "OK   $($t.Remote): $zipName attached to release $tag" -ForegroundColor Green
+            $server = Get-Server $t
+            $repo = Invoke-RestMethod $server.Api -Headers $server.Headers
+            if (-not $repo.permissions.push) { throw 'signed in, but without write access' }
+            Write-Host "OK   $($server.Api)" -ForegroundColor Green
         } catch {
-            Write-Host "FAIL $($t.Remote) releases page: $($_.Exception.Message)" -ForegroundColor Red
+            Write-Host "FAIL $($t.Base): $($_.Exception.Message)" -ForegroundColor Red
         }
     }
 }
 
+# Attaches the zip and the manifest to the release of this tag
+function Publish-Assets {
+    Step 'Releases page'
+    $zip = Join-Path $root "releases\$zipName"
+    if (-not (Test-Path $zip)) { throw "Missing $zip" }
+    $failed = $false
+    foreach ($t in $targets) {
+        try {
+            $server = Get-Server $t
+            $api = $server.Api
+            try {
+                $release = Invoke-RestMethod "$api/releases/tags/$tag" -Headers $server.Headers
+            } catch {
+                $body = @{ tag_name = $tag; name = $tag; body = $notes; prerelease = $Version.StartsWith('0.') } | ConvertTo-Json
+                $release = Invoke-RestMethod "$api/releases" -Method Post -Headers $server.Headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($body))
+            }
+            foreach ($file in @($zip, (Join-Path $root $t.Manifest))) {
+                if (-not (Test-Path $file)) { throw "Missing $file. Release a new version to create it." }
+                $name = Split-Path $file -Leaf
+                if (@($release.assets) | Where-Object { $_.name -eq $name }) {
+                    Write-Host "OK   $($t.Name): $name is already attached"
+                    continue
+                }
+                if ($server.GitHub) {
+                    $upload = ($release.upload_url -replace '\{.*$', '') + "?name=$name"
+                    Invoke-RestMethod $upload -Method Post -Headers $server.Headers -ContentType 'application/octet-stream' -InFile $file | Out-Null
+                } else {
+                    $reply = Join-Path $env:TEMP 'stashvfs-upload.txt'
+                    $code = & curl.exe -sS -o $reply -w '%{http_code}' -X POST -H "Authorization: $($server.Headers.Authorization)" -F "attachment=@$file" "$api/releases/$($release.id)/assets?name=$name"
+                    if ($code -ne '201') { throw "Upload of $name failed, HTTP $code $(Get-Content $reply -Raw -ErrorAction SilentlyContinue)" }
+                }
+                Write-Host "OK   $($t.Name): $name attached to $tag" -ForegroundColor Green
+            }
+        } catch {
+            Write-Host "FAIL $($t.Name) releases page: $($_.Exception.Message) $($_.ErrorDetails.Message)" -ForegroundColor Red
+            $failed = $true
+        }
+    }
+    if ($failed) { Write-Host 'Fix the FAIL lines, then run: .\release.ps1 -UploadOnly' -ForegroundColor Yellow }
+}
+
+if ($Check) { Test-Servers; return }
 if ($VerifyOnly) { Test-Published; return }
 if ($UploadOnly) { Publish-Assets; return }
 if ($PushOnly) {
     if (-not (Invoke-Git tag --list $tag)) { throw "There is no local $tag to push." }
-    Send-Release; Publish-Assets; Test-Published; return
+    Send-Release
+    if ($Local) { Publish-Assets; Test-Published }
+    return
 }
 
 if (-not $DryRun) {
@@ -201,9 +255,26 @@ if (-not $DryRun) {
             throw "manifest.json already lists $Version. Jellyfin would not see an update: raise <Version> in the csproj."
         }
         foreach ($t in $targets) {
-            if (Invoke-Git ls-remote --tags $t.Remote "refs/tags/$tag") { throw "$tag is already on $($t.Remote)." }
+            if (Invoke-Git ls-remote --tags $t.Url "refs/tags/$tag") { throw "$tag is already on $($t.Name)." }
         }
     }
+}
+
+# ---------------------------------------------------------------- default: Actions builds and publishes
+if (-not $Local -and -not $DryRun) {
+    Step "Commit, tag and push $tag"
+    [IO.File]::WriteAllText($csproj, ($original -replace '<Version>[\d.]+</Version>', "<Version>$Version</Version>"), $utf8)
+    Invoke-Git add -A
+    if (Invoke-Git status --porcelain) { Invoke-Git commit -m "Release $tag" }
+    Invoke-Git tag $tag
+    Send-Release
+    Write-Host "`nActions is now building. When it is green, add this URL in Jellyfin:" -ForegroundColor Green
+    foreach ($t in $targets) {
+        Write-Host "  $(Get-ManifestUrl $t)"
+        Write-Host "  progress: $(($t.Url -replace '\.git$', '') -replace '^git@([^:]+):', 'https://$1/' -replace '//[^@/]+@', '//')/actions"
+    }
+    Write-Host 'Check it afterwards with: .\release.ps1 -VerifyOnly'
+    return
 }
 
 # ---------------------------------------------------------------- build, zip, manifest
@@ -280,24 +351,24 @@ if ($CleanSlate) {
     }
     Invoke-Git checkout --orphan clean-slate
     Invoke-Git add -A
-    Invoke-Git commit -m "StashVFS $Version"
+    Invoke-Git commit -m "StashVFS $Version [local]"
     Invoke-Git branch -M main
     foreach ($oldTag in @(Invoke-Git tag --list)) { Invoke-Git tag -d $oldTag }
     Invoke-Git tag $tag
     Step 'Push and clean the remotes'
     foreach ($t in $targets) {
-        Invoke-Git push --atomic --force $t.Remote main "refs/tags/$tag"
-        foreach ($line in @(Invoke-Git ls-remote --tags --refs $t.Remote)) {
+        Invoke-Git push --atomic --force $t.Url main "refs/tags/$tag"
+        foreach ($line in @(Invoke-Git ls-remote --tags --refs $t.Url)) {
             $ref = ($line -split "`t")[1]
-            if ($ref -ne "refs/tags/$tag") { Invoke-Git push $t.Remote --delete $ref }
+            if ($ref -ne "refs/tags/$tag") { Invoke-Git push $t.Url --delete $ref }
         }
-        if (Invoke-Git ls-remote --heads $t.Remote refs/heads/manifest) {
-            Invoke-Git push $t.Remote --delete refs/heads/manifest
+        if (Invoke-Git ls-remote --heads $t.Url refs/heads/manifest) {
+            Invoke-Git push $t.Url --delete refs/heads/manifest
         }
     }
 } else {
     Invoke-Git add -A
-    Invoke-Git commit -m "Release $tag"
+    Invoke-Git commit --allow-empty -m "Release $tag [local]"
     Invoke-Git tag $tag
     Send-Release
 }

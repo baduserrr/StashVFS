@@ -138,7 +138,7 @@ public static class Planner
         var parts = new List<XElement>
         {
             El("title", Title(scene)), El("plot", scene.details), El("season", season), El("episode", episode),
-            El("aired", scene.date), El("rating", scene.rating100 / 10.0), El("studio", scene.studio?.name)
+            El("aired", scene.date), El("director", scene.director), El("rating", scene.rating100 / 10.0), El("studio", scene.studio?.name)
         };
         parts.AddRange((scene.tags ?? new()).Select(t => El("tag", t.name)));
         parts.AddRange((scene.performers ?? new()).Select(p => Actor(plan, p)));

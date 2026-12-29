@@ -11,11 +11,11 @@ public record Group(string id, string name, string synopsis, string date, string
     string director, int? rating100, List<Named> tags);
 public record GroupEntry(int? scene_index, Group group);
 public record Scene(string id, string title, string details, string date, int? rating100, List<VideoFile> files,
-    Paths paths, Named studio, List<Named> tags, List<Performer> performers, List<GroupEntry> groups);
+    Paths paths, Named studio, List<Named> tags, List<Performer> performers, List<GroupEntry> groups, string director);
 
 public sealed class StashClient : IDisposable
 {
-    private const string ScenesQuery = "{ findScenes(filter: {per_page: -1}) { scenes { id title details date rating100 "
+    private const string ScenesQuery = "{ findScenes(filter: {per_page: -1}) { scenes { id title details date rating100 director "
         + "files { path width height } paths { screenshot } studio { name } tags { name } performers { id name image_path } "
         + "groups { scene_index group { id name synopsis date front_image_path studio { name } director rating100 tags { name } } } } } }";
 

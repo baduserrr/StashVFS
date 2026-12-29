@@ -120,7 +120,7 @@ public static class Libraries
         options.TypeOptions = new[] { "Series", "Season", "Episode", "Movie" }.Select(type => new TypeOptions
         {
             Type = type,
-            MetadataFetchers = Array.Empty<string>(),
+            MetadataFetchers = type is "Series" or "Episode" ? new[] { "StashVFS" } : Array.Empty<string>(),
             ImageFetchers = Array.Empty<string>()
         }).ToArray();
         options.MetadataSavers = Array.Empty<string>();
