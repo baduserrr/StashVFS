@@ -6,7 +6,9 @@ import datetime, hashlib, json, os, pathlib, re, subprocess, sys, tempfile, urll
 
 ROOT = pathlib.Path.cwd()
 CSPROJ = ROOT / 'Jellyfin.Plugin.StashVFS' / 'Jellyfin.Plugin.StashVFS.csproj'
-DLL = ROOT / 'dist' / 'Jellyfin.Plugin.StashVFS.dll'
+DLL = 'Jellyfin.Plugin.StashVFS.dll'
+# Highest first: Jellyfin takes the first entry of a version whose targetAbi it satisfies
+TARGETS = (('12', '12.0.0.0'), ('10.11', '10.11.0.0'), ('10.10', '10.10.0.0'))
 
 
 def addresses(server, repo, public=''):
@@ -95,7 +97,11 @@ def write_readme(folder, github, url):
     return '.github/README.md'
 
 
-def update_main(work, github, url, entry, tag):
+def numbers(text):
+    return [int(n) for n in text.split('.')]
+
+
+def update_main(work, github, url, entries, tag):
     name = 'manifest.json' if github else 'manifest-gitea.json'
     # Releases made while the manifest lived on its own branch are carried over
     had_branch = git('fetch', 'origin', 'manifest', check=False).returncode == 0
@@ -106,10 +112,13 @@ def update_main(work, github, url, entry, tag):
         git('worktree', 'add', '--detach', str(folder), 'FETCH_HEAD')
         path = folder / name
         plugins = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else new_plugin()
-        versions = {v['version']: v for v in (old[0]['versions'] if old else []) + plugins[0]['versions']}
-        versions[entry['version']] = entry
-        plugins[0]['versions'] = sorted(versions.values(), reverse=True,
-                                        key=lambda v: [int(n) for n in v['version'].split('.')])
+        # releases/ is gone from Git, so entries that downloaded from it are dropped
+        versions = {(v['version'], v.get('targetAbi', '')): v
+                    for v in (old[0]['versions'] if old else []) + plugins[0]['versions']
+                    if '/main/releases/' not in v.get('sourceUrl', '')}
+        versions.update({(e['version'], e['targetAbi']): e for e in entries})
+        plugins[0]['versions'] = sorted(versions.values(), reverse=True, key=lambda v: (
+            numbers(v['version']), numbers(v.get('targetAbi') or '0')))
         path.write_text(json.dumps(plugins, indent=2) + '\n', encoding='utf-8')
         git('add', name, write_readme(folder, github, url), cwd=folder)
         git('-c', 'user.name=release-bot', '-c', 'user.email=release-bot@localhost',
@@ -133,19 +142,30 @@ def main():
         os.environ['GITHUB_SERVER_URL'], os.environ['GITHUB_REPOSITORY'], os.environ.get('PUBLIC_URL', ''))
     changes = notes_for(version)
     work = pathlib.Path(tempfile.mkdtemp())
-    package = work / ('StashVFS_%s.zip' % version)
-    with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED) as archive:
-        archive.write(DLL, DLL.name)
+    builds = []
+    for line, abi in TARGETS:
+        dll = ROOT / 'dist' / line / DLL
+        if not dll.exists():
+            if line == '12':
+                sys.exit('The Jellyfin 12 build is missing')
+            print('::warning::No build for Jellyfin %s' % line)
+            continue
+        package = work / ('StashVFS_%s_jellyfin-%s.zip' % (version, line))
+        with zipfile.ZipFile(package, 'w', zipfile.ZIP_DEFLATED) as archive:
+            archive.write(dll, DLL)
+        builds.append((package, abi))
 
     body = '%s\n\n**Jellyfin repository URL:** `%s`' % (changes, manifest_url)
     release = release_for(api, tag, body, version)
-    attach(github, api, release, package)
+    entries = []
+    for package, abi in builds:
+        attach(github, api, release, package)
+        entries.append({'version': version, 'changelog': changes, 'targetAbi': abi,
+                        'sourceUrl': '%s/%s/%s' % (downloads, tag, package.name),
+                        'checksum': hashlib.md5(package.read_bytes()).hexdigest(),
+                        'timestamp': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')})
 
-    entry = {'version': version, 'changelog': changes, 'targetAbi': '12.4.0.0',
-             'sourceUrl': '%s/%s/%s' % (downloads, tag, package.name),
-             'checksum': hashlib.md5(package.read_bytes()).hexdigest(),
-             'timestamp': datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')}
-    manifest = update_main(work, github, manifest_url, entry, tag)
+    manifest = update_main(work, github, manifest_url, entries, tag)
     attach(github, api, release, manifest)
     print('Released %s\nJellyfin repository URL: %s' % (tag, manifest_url))
 

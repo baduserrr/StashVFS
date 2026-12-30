@@ -1,6 +1,7 @@
-# Build StashVFS: .\build.ps1 [-InstallSdk] [-PluginsDir <path>]
+# Build StashVFS (-Jellyfin 12 | 10.11 | 10.10): .\build.ps1 [-InstallSdk] [-PluginsDir <path>]
 param(
     [switch]$InstallSdk,
+    [ValidateSet('12', '10.11', '10.10')][string]$Jellyfin = '12',
     [string]$PluginsDir
 )
 $ErrorActionPreference = 'Stop'
@@ -34,9 +35,10 @@ foreach ($old in 'bin', 'obj') {
     if (Test-Path $folder) { Remove-Item $folder -Recurse -Force }
 }
 
+$versionNumber = @{ '12' = '12.0.0'; '10.11' = '10.11.0'; '10.10' = '10.10.0' }[$Jellyfin]
 $dist = Join-Path $root 'dist'
 if (Test-Path $dist) { Remove-Item $dist -Recurse -Force }
-& $dotnet publish (Join-Path $root 'Jellyfin.Plugin.StashVFS') -c Release -o $dist
+& $dotnet publish (Join-Path $root 'Jellyfin.Plugin.StashVFS') -c Release "-p:JellyfinVersion=$versionNumber" -o $dist
 if ($LASTEXITCODE -ne 0) { throw 'Build failed. Read the lines containing "error" above.' }
 
 $dll = Join-Path $dist 'Jellyfin.Plugin.StashVFS.dll'

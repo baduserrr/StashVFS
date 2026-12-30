@@ -1,9 +1,15 @@
 # Changelog
 
-## 0.1.4.1
+## 0.1.4.4
 
-- Move the manifest back to main
-- Automatically fills in its own URL in the README.
+- Fixed random pictures on artist pages: only the Stash profile picture is offered, and a replaced picture is put back.
+- "Refresh Stash metadata" is controlled only by its scheduled task: remove the trigger to stop it, or run it by hand.
+- Credits and third-party licence notices.
+- Builds for Jellyfin 10.10, 10.11 and 12.x.
+- Artist pictures and details come only from Stash; other artist providers can be switched off and restored.
+- New "Refresh Stash metadata" scheduled task, with a daily switch and a button.
+- Image requests that do not return an image are reported instead of saved.
+- Linux build script.
 
 ## 0.1.4.0
 

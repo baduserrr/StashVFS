@@ -40,6 +40,10 @@
                     <div class="inputContainer"><input is="emby-input" id="TrailerTag" type="text" label="Trailer tag" />
                         <div class="fieldDescription">Scenes in a group with this tag become trailers</div>
                     </div>
+                    <h3>Metadata</h3>
+                    <p class="fieldDescription">To schedule or stop the daily refresh: Dashboard, Scheduled Tasks, Refresh Stash metadata.</p>
+                    <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="StashOnlyArtists" /><span>Use only Stash for artists (affects all libraries on this server)</span></label>
+                    <button is="emby-button" type="button" id="MetadataButton" class="raised"><span>Refresh metadata now</span></button>
                     <h3>Appearance and scans</h3>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="PerformerPosters" /><span>Portrait posters for single scenes (performer photo)</span></label>
                     <label class="checkboxContainer"><input is="emby-checkbox" type="checkbox" id="ScanAfterSync" /><span>Scan libraries after changes</span></label>

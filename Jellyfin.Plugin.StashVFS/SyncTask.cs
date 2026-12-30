@@ -1,4 +1,6 @@
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
+using MediaBrowser.Controller.Providers;
 using MediaBrowser.Model.Tasks;
 using Microsoft.Extensions.Logging;
 
@@ -8,11 +10,16 @@ public class SyncTask : IScheduledTask
 {
     internal static readonly SemaphoreSlim Gate = new(1, 1);
     private readonly ILibraryManager _library;
+    private readonly IServerConfigurationManager _server;
+    private readonly IProviderManager _providers;
     private readonly IHttpClientFactory _http;
     private readonly ILogger<SyncTask> _log;
 
-    public SyncTask(ILibraryManager library, IHttpClientFactory http, ILogger<SyncTask> log)
+    public SyncTask(ILibraryManager library, IHttpClientFactory http, ILogger<SyncTask> log,
+        IServerConfigurationManager server, IProviderManager providers)
     {
+        _server = server;
+        _providers = providers;
         _library = library;
         _http = http;
         _log = log;
@@ -57,9 +64,16 @@ public class SyncTask : IScheduledTask
     public string Description => "Rebuilds the virtual series folders from Stash.";
     public string Category => "StashVFS";
 
-    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[]
+    public IEnumerable<TaskTriggerInfo> GetDefaultTriggers() => new[] { Every(1) };
+
+    internal static TaskTriggerInfo Every(int hours) => new()
     {
-        new TaskTriggerInfo { Type = TaskTriggerInfoType.IntervalTrigger, IntervalTicks = TimeSpan.FromHours(1).Ticks }
+#if STRING_TRIGGERS
+        Type = TaskTriggerInfo.TriggerInterval,
+#else
+        Type = TaskTriggerInfoType.IntervalTrigger,
+#endif
+        IntervalTicks = TimeSpan.FromHours(hours).Ticks
     };
 
     public async Task ExecuteAsync(IProgress<double> progress, CancellationToken token)
@@ -69,6 +83,7 @@ public class SyncTask : IScheduledTask
         await Gate.WaitAsync(token);
         try
         {
+            ArtistSources.Apply(_server, _providers, _log);
             var items = Libraries.Load();
             if (items.Count == 0)
             {

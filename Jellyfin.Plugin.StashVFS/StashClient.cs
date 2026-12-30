@@ -58,12 +58,26 @@ public sealed class StashClient : IDisposable
         return json.RootElement.GetProperty("data").Clone();
     }
 
-    public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken token)
-        => _http.GetAsync(_base + new Uri(url).PathAndQuery, token);
+    // Stash may report itself as localhost: keep its path, use the configured host. The ApiKey header goes along.
+    public async Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken token)
+    {
+        var response = await _http.GetAsync(_base + new Uri(url).PathAndQuery, token);
+        var type = response.Content.Headers.ContentType?.MediaType;
+        if (!response.IsSuccessStatusCode || type?.StartsWith("image/", StringComparison.Ordinal) != true)
+        {
+            var code = (int)response.StatusCode;
+            response.Dispose();
+            throw new HttpRequestException($"Stash did not return an image (HTTP {code}, {type}). Check the API key.");
+        }
 
-    // Stash may report itself as localhost: keep its path, use the configured host
-    public Task<byte[]> GetImage(string url, CancellationToken token)
-        => _http.GetByteArrayAsync(_base + new Uri(url).PathAndQuery, token);
+        return response;
+    }
+
+    public async Task<byte[]> GetImage(string url, CancellationToken token)
+    {
+        using var response = await GetImageResponse(url, token);
+        return await response.Content.ReadAsByteArrayAsync(token);
+    }
 
     public void Dispose() => _http.Dispose();
 }

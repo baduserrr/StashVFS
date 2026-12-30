@@ -1,5 +1,6 @@
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
+using MediaBrowser.Controller.Configuration;
 using MediaBrowser.Controller.Library;
 using MediaBrowser.Model.Plugins;
 using MediaBrowser.Model.Serialization;
@@ -16,6 +17,7 @@ public class PluginConfiguration : BasePluginConfiguration
     public string ExtraTag { get; set; } = "Extra";
     public string TrailerTag { get; set; } = "Trailer";
     public bool PerformerPosters { get; set; }
+    public bool StashOnlyArtists { get; set; } = true;
     public bool ScanAfterSync { get; set; } = true;
 }
 
@@ -59,6 +61,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
             }
 
             library.QueueLibraryScan();
+            ArtistSources.Restore(_services.GetRequiredService<IServerConfigurationManager>(), _log);
         }
         catch (Exception ex)
         {

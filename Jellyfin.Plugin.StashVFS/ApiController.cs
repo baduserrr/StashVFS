@@ -90,6 +90,14 @@ public class StashVFSController : ControllerBase
     {
         Libraries.Restore(_library, id, _log);
         _library.QueueLibraryScan();
+        _tasks.QueueScheduledTask<SyncTask>(); // puts artist providers back when nothing is converted
+        return true;
+    });
+
+    [HttpPost("Metadata")]
+    public ActionResult<bool> Metadata() => Run("Metadata refresh", () =>
+    {
+        _tasks.QueueScheduledTask<MetadataTask>();
         return true;
     });
 

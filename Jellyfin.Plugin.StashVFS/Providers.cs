@@ -119,7 +119,8 @@ public class StashPersonProvider : IRemoteMetadataProvider<Person, PersonLookupI
         => StashLookup.Image(_http, url, cancellationToken);
 }
 
-// The profile picture first, then pictures from the performer's Stash images to choose from
+// Only the performer's profile picture. Other Stash images can show several people,
+// and "Replace all images" would pick one of them.
 public class StashPersonImages : IRemoteImageProvider
 {
     private readonly IHttpClientFactory _http;
@@ -130,27 +131,14 @@ public class StashPersonImages : IRemoteImageProvider
 
     public bool Supports(BaseItem item) => item is Person;
 
-    public IEnumerable<ImageType> GetSupportedImages(BaseItem item) => new[] { ImageType.Primary, ImageType.Backdrop };
+    public IEnumerable<ImageType> GetSupportedImages(BaseItem item) => new[] { ImageType.Primary };
 
     public async Task<IEnumerable<RemoteImageInfo>> GetImages(BaseItem item, CancellationToken cancellationToken)
     {
         var p = await StashLookup.Performer(_http, item.Name, cancellationToken);
-        var images = new List<RemoteImageInfo>();
-        if (p == null) return images;
-        if (StashLookup.Real(p.image_path)) images.Add(new() { ProviderName = Name, Url = p.image_path, Type = ImageType.Primary });
-
-        using var client = StashLookup.Client(_http);
-        var data = await client.Query("query($id:ID!){findImages(filter:{per_page:12},image_filter:{performers:{value:[$id],modifier:INCLUDES}}){images{paths{image}}}}",
-            new { id = p.id }, cancellationToken);
-        foreach (var image in data.GetProperty("findImages").GetProperty("images").EnumerateArray())
-        {
-            var url = image.GetProperty("paths").GetProperty("image").GetString();
-            if (url == null) continue;
-            images.Add(new() { ProviderName = Name, Url = url, Type = ImageType.Primary });
-            images.Add(new() { ProviderName = Name, Url = url, Type = ImageType.Backdrop });
-        }
-
-        return images;
+        return p != null && StashLookup.Real(p.image_path)
+            ? new[] { new RemoteImageInfo { ProviderName = Name, Url = p.image_path, Type = ImageType.Primary } }
+            : Array.Empty<RemoteImageInfo>();
     }
 
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)

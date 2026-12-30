@@ -2,5 +2,8 @@ bin/
 obj/
 dist/
 .dotnet/
+__pycache__/
 *.local.md
 DEV.md
+releases/
+release.ps1

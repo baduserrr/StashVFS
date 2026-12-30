@@ -124,40 +124,60 @@ public class StashEpisodeRefresh : ICustomMetadataProvider<Episode>, IPreRefresh
     }
 }
 
-// Artists: every refresh takes the current details, and the picture if it changed in Stash
+// Artists: details and picture come from Stash only
+internal static class StashArtist
+{
+    public static async Task<ItemUpdateType> Apply(Person item, IHttpClientFactory http, IProviderManager providers,
+        ILogger log, CancellationToken token)
+    {
+        var p = await StashLookup.Performer(http, item.Name, token);
+        if (p == null) return ItemUpdateType.None; // not a Stash performer: leave it alone
+        StashPersonProvider.Fill(item, p);
+        var result = ItemUpdateType.MetadataEdit;
+        var has = item.GetImageInfo(ImageType.Primary, 0) != null;
+
+        if (!StashLookup.Real(p.image_path))
+        {
+            if (has && Plugin.Instance.Configuration.StashOnlyArtists)
+            {
+                await item.DeleteImageAsync(ImageType.Primary, 0);
+                ActivityLog.Info(log, $"{item.Name}: no picture in Stash, removed the other one");
+                result |= ItemUpdateType.ImageUpdate;
+            }
+
+            return result;
+        }
+
+        using var response = await StashLookup.Image(http, p.image_path, token);
+        var bytes = await response.Content.ReadAsByteArrayAsync(token);
+        var current = has ? item.GetImagePath(ImageType.Primary, 0) : null;
+        if (File.Exists(current) && (await File.ReadAllBytesAsync(current, token)).AsSpan().SequenceEqual(bytes))
+        {
+            return result;
+        }
+
+        using var stream = new MemoryStream(bytes);
+        await providers.SaveImage(item, stream, response.Content.Headers.ContentType.MediaType, ImageType.Primary, null, token);
+        ActivityLog.Info(log, $"{item.Name}: picture taken from Stash performer {p.id}");
+        return result | ItemUpdateType.ImageUpdate;
+    }
+}
+
 public class StashPersonRefresh : ICustomMetadataProvider<Person>
 {
-    private const string ImageKey = "StashVFSImage";
     private readonly IHttpClientFactory _http;
     private readonly IProviderManager _providers;
+    private readonly ILogger<StashPersonRefresh> _log;
 
-    public StashPersonRefresh(IHttpClientFactory http, IProviderManager providers)
+    public StashPersonRefresh(IHttpClientFactory http, IProviderManager providers, ILogger<StashPersonRefresh> log)
     {
         _http = http;
         _providers = providers;
+        _log = log;
     }
 
     public string Name => "StashVFS refresh";
 
-    public async Task<ItemUpdateType> FetchAsync(Person item, MetadataRefreshOptions options, CancellationToken cancellationToken)
-    {
-        var p = await StashLookup.Performer(_http, item.Name, cancellationToken);
-        if (p == null) return ItemUpdateType.None;
-        StashPersonProvider.Fill(item, p);
-        var result = ItemUpdateType.MetadataEdit;
-
-        item.ProviderIds.TryGetValue(ImageKey, out var previous);
-        if (StashLookup.Real(p.image_path) && (previous != p.image_path || item.GetImageInfo(ImageType.Primary, 0) == null))
-        {
-            using var response = await StashLookup.Image(_http, p.image_path, cancellationToken);
-            response.EnsureSuccessStatusCode();
-            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-            var mime = response.Content.Headers.ContentType?.MediaType ?? "image/jpeg";
-            await _providers.SaveImage(item, stream, mime, ImageType.Primary, null, cancellationToken);
-            item.ProviderIds[ImageKey] = p.image_path;
-            result |= ItemUpdateType.ImageUpdate;
-        }
-
-        return result;
-    }
+    public Task<ItemUpdateType> FetchAsync(Person item, MetadataRefreshOptions options, CancellationToken cancellationToken)
+        => StashArtist.Apply(item, _http, _providers, _log, cancellationToken);
 }

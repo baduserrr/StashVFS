@@ -2,7 +2,7 @@
 export default function (view) {
             const id = '6f0c2b1e-8a4d-4f7a-9c53-2d1b7e90a4c8';
             const keys = ['StashUrl', 'ApiKey', 'SpecialTag', 'ExtraTag', 'TrailerTag'];
-            const checks = ['PerformerPosters', 'ScanAfterSync'];
+            const checks = ['PerformerPosters', 'ScanAfterSync', 'StashOnlyArtists'];
             const page = view;
             const el = k => page.querySelector('#' + k);
             const field = (o, n) => o[n] ?? o[n[0].toLowerCase() + n.slice(1)];
@@ -132,6 +132,8 @@ export default function (view) {
                     (field(c, 'Ok') ? 'OK   ' : 'FAIL ') + field(c, 'Name') + ': ' + field(c, 'Detail')).join('\n'))
                     .catch(e => { el('TestResult').textContent = 'Test failed, see the log below.'; return fail('Test')(e); });
             });
+            el('MetadataButton').addEventListener('click', () => save().then(() => call('POST', 'Metadata'))
+                .then(() => { tab('log'); return follow(); }).catch(fail('Metadata refresh')));
             el('RefreshLog').addEventListener('click', () => refreshLog().catch(fail('Loading the log')));
             page.querySelectorAll('[data-tab]').forEach(b => b.addEventListener('click', () => tab(b.dataset.tab)));
             tab('libraries');
