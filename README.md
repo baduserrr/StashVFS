@@ -37,7 +37,7 @@ Builds for Jellyfin 10.10, 10.11 and 12.x. Needs Stash 0.27.0 or newer (the rele
 
 <!-- repo-url -->
 
-    (filled in by the first release)
+    https://git.sangserver.com/baduserrr/StashVFS/raw/branch/main/manifest-gitea.json
 
 <!-- /repo-url -->
 
