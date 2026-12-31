@@ -16,7 +16,6 @@ public class PluginConfiguration : BasePluginConfiguration
     public string SpecialTag { get; set; } = "Special";
     public string ExtraTag { get; set; } = "Extra";
     public string TrailerTag { get; set; } = "Trailer";
-    public bool PerformerPosters { get; set; }
     public bool StashOnlyArtists { get; set; } = true;
     public bool ScanAfterSync { get; set; } = true;
 }

@@ -2,7 +2,7 @@
 export default function (view) {
             const id = '6f0c2b1e-8a4d-4f7a-9c53-2d1b7e90a4c8';
             const keys = ['StashUrl', 'ApiKey', 'SpecialTag', 'ExtraTag', 'TrailerTag'];
-            const checks = ['PerformerPosters', 'ScanAfterSync', 'StashOnlyArtists'];
+            const checks = ['ScanAfterSync', 'StashOnlyArtists'];
             const page = view;
             const el = k => page.querySelector('#' + k);
             const field = (o, n) => o[n] ?? o[n[0].toLowerCase() + n.slice(1)];

@@ -1,5 +1,8 @@
 # Used by GitHub Actions and by Gitea Actions (Gitea reads .github/workflows too)
 name: Release
+run-name: release ${{ github.ref_name }}
+# The title of each run, on GitHub and on Gitea
+run-name: Release ${{ github.ref_name }}
 on:
   push:
     tags: ["v*"]

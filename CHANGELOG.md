@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.1.4.6
+
+- Actions runs are titled with the version, for example "Release v0.1.4.6".
+- Removed the portrait posters option for single scenes. Their poster is the scene screenshot again.
+
 ## 0.1.4.5
 
 - Artists in converted libraries take details and pictures only from Stash, and are locked to it.
