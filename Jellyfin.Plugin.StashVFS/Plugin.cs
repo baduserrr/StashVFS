@@ -62,6 +62,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
             library.QueueLibraryScan();
             ArtistSources.Restore(_services.GetRequiredService<IServerConfigurationManager>(), _log);
+            ArtistLock.Release(library, true, CancellationToken.None).GetAwaiter().GetResult();
         }
         catch (Exception ex)
         {

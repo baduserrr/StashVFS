@@ -154,19 +154,9 @@ public static class Planner
 
     private static string Xml(string root, params XElement[] children) => new XElement(root, children).ToString();
 
-    // Performer photos are downloaded, so the API key never ends up in an NFO
+    // Pictures are set by ArtistService, not through the NFO
     private static XElement Actor(VfsPlan plan, Performer p)
-    {
-        var actor = new XElement("actor", El("name", p.name), El("type", "Actor"));
-        if (p.image_path != null && !p.image_path.Contains("default=true"))
-        {
-            var relative = $".people/{p.id}.jpg";
-            plan.Images[relative] = p.image_path;
-            actor.Add(El("thumb", Path.Combine(plan.Root, relative)));
-        }
-
-        return actor;
-    }
+        => new("actor", El("name", p.name), El("type", "Actor"));
 
     private static string Safe(string name, int maxBytes)
     {
