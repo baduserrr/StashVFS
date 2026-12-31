@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.4.9
+
+- Adding repository manifest for older Jellyfin Version.
+
 ## 0.1.4.8
 
 - Still fixing the Actions.

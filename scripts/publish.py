@@ -92,6 +92,23 @@ def write_readme(folder, url):
     return 'README.md'
 
 
+# Manifests for older Jellyfin lines
+SIDE = {'manifest-10.11.json': '10.11', 'manifest-10.10.json': '10.10'}
+
+
+def line_of(entry):
+    abi = entry.get('targetAbi') or ''
+    return next((line for line in SIDE.values() if abi.startswith(line + '.')), None)
+
+
+def side_versions(folder):
+    found = []
+    for file in SIDE:
+        if (folder / file).exists():
+            found += json.loads((folder / file).read_text(encoding='utf-8-sig'))[0]['versions']
+    return found
+
+
 def numbers(text):
     return [int(n) for n in text.split('.')]
 
@@ -109,13 +126,21 @@ def update_main(work, github, url, entries, tag):
         plugins = json.loads(path.read_text(encoding='utf-8-sig')) if path.exists() else new_plugin()
         # releases/ is gone from Git, so entries that downloaded from it are dropped
         versions = {(v['version'], v.get('targetAbi', '')): v
-                    for v in (old[0]['versions'] if old else []) + plugins[0]['versions']
+                    for v in (old[0]['versions'] if old else []) + plugins[0]['versions'] + side_versions(folder)
                     if '/main/releases/' not in v.get('sourceUrl', '')}
         versions.update({(e['version'], e['targetAbi']): e for e in entries})
-        plugins[0]['versions'] = sorted(versions.values(), reverse=True, key=lambda v: (
+        # A targetAbi is only a minimum, so Jellyfin 12 would also list the 10.x builds.
+        # manifest.json holds Jellyfin 12; each older line has its own file.
+        merged = sorted(versions.values(), reverse=True, key=lambda v: (
             numbers(v['version']), numbers(v.get('targetAbi') or '0')))
-        path.write_text(json.dumps(plugins, indent=2) + '\n', encoding='utf-8')
-        git('add', '-f', name, write_readme(folder, url), cwd=folder)
+        written = []
+        for file, line in [(name, None)] + list(SIDE.items()):
+            entries_for = [v for v in merged if line_of(v) == line]
+            if entries_for or line is None:
+                plugins[0]['versions'] = entries_for
+                (folder / file).write_text(json.dumps(plugins, indent=2) + '\n', encoding='utf-8')
+                written.append(file)
+        git('add', '-f', *written, write_readme(folder, url), cwd=folder)
         git('-c', 'user.name=release-bot', '-c', 'user.email=release-bot@localhost',
             'commit', '--allow-empty', '-qm', 'Manifest for ' + tag, cwd=folder)
         if git('push', 'origin', 'HEAD:refs/heads/main', cwd=folder, check=attempt == 3).returncode == 0:
