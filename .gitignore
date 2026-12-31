@@ -9,3 +9,4 @@ releases/
 release.ps1
 manifest.json
 manifest-gitea.json
+manifest-10.*.json
