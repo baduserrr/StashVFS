@@ -73,11 +73,7 @@ public static class Planner
             .Select(p => Actor(plan, p)));
         plan.Texts[$"{folder}/tvshow.nfo"] = Xml("tvshow", show.ToArray());
 
-        // Loose scenes can show a portrait performer photo instead of the landscape screenshot
-        var portrait = config.PerformerPosters && key.StartsWith('s')
-            ? items[0].Scene.performers?.Select(p => p.image_path).FirstOrDefault(StashLookup.Real)
-            : null;
-        var poster = info.front_image_path ?? portrait ?? items[0].Scene.paths?.screenshot;
+        var poster = info.front_image_path ?? items[0].Scene.paths?.screenshot;
         if (poster != null && !poster.Contains("default=true")) plan.Images[$"{folder}/poster.jpg"] = poster;
 
         var backdrop = items[0].Scene.paths?.screenshot;
