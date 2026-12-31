@@ -1,5 +1,7 @@
 # Used by GitHub Actions and by Gitea Actions (Gitea reads .github/workflows too)
 name: Release
+# No run-name: the title comes from the commit message release.ps1 writes ("Release vX.X.X.X"),
+# and GitHub then lists the commit under it
 on:
   push:
     tags: ["v*"]
