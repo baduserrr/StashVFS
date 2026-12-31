@@ -9,7 +9,7 @@ public static class VfsWriter
 
     // Only ever deletes paths listed in our own manifest
     public static async Task<bool> Apply(string root, VfsPlan plan, StashClient client, ILogger log,
-        IProgress<double> progress, CancellationToken token)
+        IProgress<double> progress, CancellationToken token, List<string> changedNfo = null)
     {
         Directory.CreateDirectory(root);
         var manifest = Path.Combine(root, Manifest);
@@ -52,6 +52,7 @@ public static class VfsWriter
         {
             var full = Prepare(root, path);
             if (File.Exists(full) && await File.ReadAllTextAsync(full, token) == content) continue;
+            if (File.Exists(full)) changedNfo?.Add(path);
             await File.WriteAllTextAsync(full, content, token);
             changed = true;
         }

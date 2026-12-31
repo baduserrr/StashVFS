@@ -21,7 +21,7 @@ def addresses(server, repo, public=''):
     web = (public or server).rstrip('/')
     return (False, os.environ.get('API_URL') or '%s/api/v1/repos/%s' % (server, repo),
             '%s/%s/releases/download' % (web, repo),
-            '%s/%s/raw/branch/main/manifest-gitea.json' % (web, repo))
+            '%s/%s/raw/branch/main/manifest.json' % (web, repo))
 
 
 def notes_for(version):
@@ -84,17 +84,12 @@ def fill_url(text, url):
     return re.sub(r'<!-- repo-url -->.*?<!-- /repo-url -->', lambda _: block, text, flags=re.S)
 
 
-def write_readme(folder, github, url):
-    """Each server writes its own file, so the two never conflict when merged on the PC.
-    GitHub shows .github/README.md first; Gitea shows the one in the root."""
-    text = fill_url((folder / 'README.md').read_text(encoding='utf-8'), url)
-    if not github:
-        (folder / 'README.md').write_text(text, encoding='utf-8')
-        return 'README.md'
-    (folder / '.github').mkdir(exist_ok=True)
-    text = re.sub(r'\]\((?!https?:|#|\.\./)', '](../', text)
-    (folder / '.github' / 'README.md').write_text(text, encoding='utf-8')
-    return '.github/README.md'
+def write_readme(folder, url):
+    """Writes this server's URL into README.md. release.ps1 keeps the local copy on a merge conflict."""
+    readme = folder / 'README.md'
+    readme.write_text(fill_url(readme.read_text(encoding='utf-8'), url), encoding='utf-8')
+    git('rm', '-q', '--ignore-unmatch', '.github/README.md', cwd=folder)
+    return 'README.md'
 
 
 def numbers(text):
@@ -102,7 +97,7 @@ def numbers(text):
 
 
 def update_main(work, github, url, entries, tag):
-    name = 'manifest.json' if github else 'manifest-gitea.json'
+    name = 'manifest.json'
     # Releases made while the manifest lived on its own branch are carried over
     had_branch = git('fetch', 'origin', 'manifest', check=False).returncode == 0
     old = json.loads(git('show', 'FETCH_HEAD:manifest.json').stdout) if had_branch else []
@@ -120,7 +115,7 @@ def update_main(work, github, url, entries, tag):
         plugins[0]['versions'] = sorted(versions.values(), reverse=True, key=lambda v: (
             numbers(v['version']), numbers(v.get('targetAbi') or '0')))
         path.write_text(json.dumps(plugins, indent=2) + '\n', encoding='utf-8')
-        git('add', name, write_readme(folder, github, url), cwd=folder)
+        git('add', '-f', name, write_readme(folder, url), cwd=folder)
         git('-c', 'user.name=release-bot', '-c', 'user.email=release-bot@localhost',
             'commit', '--allow-empty', '-qm', 'Manifest for ' + tag, cwd=folder)
         if git('push', 'origin', 'HEAD:refs/heads/main', cwd=folder, check=attempt == 3).returncode == 0:

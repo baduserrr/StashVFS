@@ -13,7 +13,7 @@ Equal thanks to **[DirtyRacer1337](https://github.com/DirtyRacer1337)** for
 how Jellyfin and Stash talk to each other, and to the teams behind
 [Shoko](https://github.com/ShokoAnime/ShokoServer) and [Stash](https://github.com/stashapp/stash).
 
-Their licences are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md). StashVFS is not an
+Their licences are included in [LICENSE](LICENSE). StashVFS is not an
 official part of, or endorsed by, any of these projects.
 
 ---
@@ -37,7 +37,7 @@ Builds for Jellyfin 10.10, 10.11 and 12.x. Needs Stash 0.27.0 or newer (the rele
 
 <!-- repo-url -->
 
-    https://git.sangserver.com/baduserrr/StashVFS/raw/branch/main/manifest-gitea.json
+    https://raw.githubusercontent.com/baduserrr/StashVFS/main/manifest.json
 
 <!-- /repo-url -->
 

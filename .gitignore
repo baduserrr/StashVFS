@@ -7,3 +7,5 @@ __pycache__/
 DEV.md
 releases/
 release.ps1
+manifest.json
+manifest-gitea.json

@@ -1,10 +1,22 @@
 # Changelog
 
+## 0.1.4.5
+
+- Artists in converted libraries take details and pictures only from Stash, and are locked to it.
+- Fixed artist pictures disappearing on refresh, and not updating after a change in Stash.
+- TMDb and other links are removed from those artists.
+- Changed Stash data now shows after a scheduled sync, without a manual refresh.
+- The repository URL is written into README.md on each server again.
+- GitHub and Gitea each keep their own `manifest.json` with their own links. `manifest-gitea.json` is no longer used.
+
 ## 0.1.4.4
 
 - Fixed random pictures on artist pages: only the Stash profile picture is offered, and a replaced picture is put back.
 - "Refresh Stash metadata" is controlled only by its scheduled task: remove the trigger to stop it, or run it by hand.
 - Credits and third-party licence notices.
+
+## 0.1.4.3
+
 - Builds for Jellyfin 10.10, 10.11 and 12.x.
 - Artist pictures and details come only from Stash; other artist providers can be switched off and restored.
 - New "Refresh Stash metadata" scheduled task, with a daily switch and a button.

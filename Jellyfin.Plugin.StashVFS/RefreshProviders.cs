@@ -124,24 +124,33 @@ public class StashEpisodeRefresh : ICustomMetadataProvider<Episode>, IPreRefresh
     }
 }
 
-// Artists: details and picture come from Stash only
+// Artists of converted libraries: details and picture come from Stash only
 internal static class StashArtist
 {
-    public static async Task<ItemUpdateType> Apply(Person item, IHttpClientFactory http, IProviderManager providers,
-        ILogger log, CancellationToken token)
+    public static async Task<ItemUpdateType> Apply(Person item, IHttpClientFactory http, ILogger log, CancellationToken token)
     {
+        if (!ArtistService.Wanted(item.Name)) return ItemUpdateType.None; // not in a converted library
         var p = await StashLookup.Performer(http, item.Name, token);
-        if (p == null) return ItemUpdateType.None; // not a Stash performer: leave it alone
+        if (p == null) return ItemUpdateType.None;
+        // Drop what another source filled in, then take only what Stash has
+        item.Overview = null;
+        item.PremiereDate = null;
+        item.EndDate = null;
+        item.ProductionYear = null;
+        item.ProductionLocations = Array.Empty<string>();
+        item.CommunityRating = null;
+        item.HomePageUrl = null;
+        foreach (var key in item.ProviderIds.Keys.ToList()) item.ProviderIds.Remove(key); // TMDb and other links
         StashPersonProvider.Fill(item, p);
+        ArtistLock.Apply(item);
         var result = ItemUpdateType.MetadataEdit;
-        var has = item.GetImageInfo(ImageType.Primary, 0) != null;
+        var current = item.GetImageInfo(ImageType.Primary, 0)?.Path;
 
         if (!StashLookup.Real(p.image_path))
         {
-            if (has && Plugin.Instance.Configuration.StashOnlyArtists)
+            if (current != null && Plugin.Instance.Configuration.StashOnlyArtists)
             {
                 await item.DeleteImageAsync(ImageType.Primary, 0);
-                ActivityLog.Info(log, $"{item.Name}: no picture in Stash, removed the other one");
                 result |= ItemUpdateType.ImageUpdate;
             }
 
@@ -150,34 +159,31 @@ internal static class StashArtist
 
         using var response = await StashLookup.Image(http, p.image_path, token);
         var bytes = await response.Content.ReadAsByteArrayAsync(token);
-        var current = has ? item.GetImagePath(ImageType.Primary, 0) : null;
-        if (File.Exists(current) && (await File.ReadAllBytesAsync(current, token)).AsSpan().SequenceEqual(bytes))
+        var file = ArtistService.SavePicture(p.id, response.Content.Headers.ContentType.MediaType, bytes);
+        if (current != file)
         {
-            return result;
+            item.SetImagePath(ImageType.Primary, file);
+            ActivityLog.Info(log, $"{item.Name}: picture taken from Stash performer {p.id}");
+            result |= ItemUpdateType.ImageUpdate;
         }
 
-        using var stream = new MemoryStream(bytes);
-        await providers.SaveImage(item, stream, response.Content.Headers.ContentType.MediaType, ImageType.Primary, null, token);
-        ActivityLog.Info(log, $"{item.Name}: picture taken from Stash performer {p.id}");
-        return result | ItemUpdateType.ImageUpdate;
+        return result;
     }
 }
 
-public class StashPersonRefresh : ICustomMetadataProvider<Person>
+public class StashPersonRefresh : ICustomMetadataProvider<Person>, IForcedProvider
 {
     private readonly IHttpClientFactory _http;
-    private readonly IProviderManager _providers;
     private readonly ILogger<StashPersonRefresh> _log;
 
-    public StashPersonRefresh(IHttpClientFactory http, IProviderManager providers, ILogger<StashPersonRefresh> log)
+    public StashPersonRefresh(IHttpClientFactory http, ILogger<StashPersonRefresh> log)
     {
         _http = http;
-        _providers = providers;
         _log = log;
     }
 
     public string Name => "StashVFS refresh";
 
     public Task<ItemUpdateType> FetchAsync(Person item, MetadataRefreshOptions options, CancellationToken cancellationToken)
-        => StashArtist.Apply(item, _http, _providers, _log, cancellationToken);
+        => StashArtist.Apply(item, _http, _log, cancellationToken);
 }

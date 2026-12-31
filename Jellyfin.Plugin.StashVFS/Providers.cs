@@ -49,7 +49,7 @@ public class StashPersonProvider : IRemoteMetadataProvider<Person, PersonLookupI
 
     public async Task<MetadataResult<Person>> GetMetadata(PersonLookupInfo info, CancellationToken cancellationToken)
     {
-        var p = await StashLookup.Performer(_http, info.Name, cancellationToken);
+        var p = ArtistService.Wanted(info.Name) ? await StashLookup.Performer(_http, info.Name, cancellationToken) : null;
         var result = new MetadataResult<Person> { Item = new Person() };
         if (p == null) return result;
 
@@ -113,32 +113,6 @@ public class StashPersonProvider : IRemoteMetadataProvider<Person, PersonLookupI
         var found = new RemoteSearchResult { Name = p.name, SearchProviderName = Name, ImageUrl = p.image_path };
         found.ProviderIds[StashLookup.Id] = p.id;
         return new[] { found };
-    }
-
-    public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
-        => StashLookup.Image(_http, url, cancellationToken);
-}
-
-// Only the performer's profile picture. Other Stash images can show several people,
-// and "Replace all images" would pick one of them.
-public class StashPersonImages : IRemoteImageProvider
-{
-    private readonly IHttpClientFactory _http;
-
-    public StashPersonImages(IHttpClientFactory http) => _http = http;
-
-    public string Name => "StashVFS";
-
-    public bool Supports(BaseItem item) => item is Person;
-
-    public IEnumerable<ImageType> GetSupportedImages(BaseItem item) => new[] { ImageType.Primary };
-
-    public async Task<IEnumerable<RemoteImageInfo>> GetImages(BaseItem item, CancellationToken cancellationToken)
-    {
-        var p = await StashLookup.Performer(_http, item.Name, cancellationToken);
-        return p != null && StashLookup.Real(p.image_path)
-            ? new[] { new RemoteImageInfo { ProviderName = Name, Url = p.image_path, Type = ImageType.Primary } }
-            : Array.Empty<RemoteImageInfo>();
     }
 
     public Task<HttpResponseMessage> GetImageResponse(string url, CancellationToken cancellationToken)
