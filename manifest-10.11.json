@@ -1,0 +1,52 @@
+[
+  {
+    "guid": "6f0c2b1e-8a4d-4f7a-9c53-2d1b7e90a4c8",
+    "name": "StashVFS",
+    "overview": "Stash as one series library",
+    "description": "A virtual file system using Stash as the metadata source. Inspired by Shokofin, Shoko, Stash and Jellyfin.Plugin.Stash.",
+    "owner": "baduserrr",
+    "category": "Metadata",
+    "versions": [
+      {
+        "version": "0.1.4.9",
+        "changelog": "- Adding repository manifest for older Jellyfin Version.",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.9/StashVFS_0.1.4.9_jellyfin-10.11.zip",
+        "checksum": "43feeb277c71cfa3a0823d55e3bc2f92",
+        "timestamp": "2026-12-31T23:51:41Z"
+      },
+      {
+        "version": "0.1.4.8",
+        "changelog": "- Still fixing the Actions.",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.8/StashVFS_0.1.4.8_jellyfin-10.11.zip",
+        "checksum": "bf535929256ca04cf3a67e8541ab6147",
+        "timestamp": "2026-12-31T23:28:23Z"
+      },
+      {
+        "version": "0.1.4.7",
+        "changelog": "- Fix Workflow",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.7/StashVFS_0.1.4.7_jellyfin-10.11.zip",
+        "checksum": "35f31497bfa7b1060a15590d3b926164",
+        "timestamp": "2026-12-31T23:10:03Z"
+      },
+      {
+        "version": "0.1.4.5",
+        "changelog": "- Artists in converted libraries take details and pictures only from Stash, and are locked to it.\n- Fixed artist pictures disappearing on refresh, and not updating after a change in Stash.\n- TMDb and other links are removed from those artists.\n- Changed Stash data now shows after a scheduled sync, without a manual refresh.\n- The repository URL is written into README.md on each server again.\n- GitHub and Gitea each keep their own `manifest.json` with their own links. `manifest-gitea.json` is no longer used.",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.5/StashVFS_0.1.4.5_jellyfin-10.11.zip",
+        "checksum": "ca240ee964b7db3d4b5d7dbd01c7f23a",
+        "timestamp": "2026-12-31T12:54:42Z"
+      },
+      {
+        "version": "0.1.4.4",
+        "changelog": "- Fixed random pictures on artist pages: only the Stash profile picture is offered, and a replaced picture is put back.\n- \"Refresh Stash metadata\" is controlled only by its scheduled task: remove the trigger to stop it, or run it by hand.\n- Credits and third-party licence notices.\n- Builds for Jellyfin 10.10, 10.11 and 12.x.\n- Artist pictures and details come only from Stash; other artist providers can be switched off and restored.\n- New \"Refresh Stash metadata\" scheduled task, with a daily switch and a button.\n- Image requests that do not return an image are reported instead of saved.\n- Linux build script.",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.4/StashVFS_0.1.4.4_jellyfin-10.11.zip",
+        "checksum": "b94d3f374d605f338046f8f3d5d7378d",
+        "timestamp": "2026-12-30T05:46:08Z"
+      }
+    ]
+  }
+]
