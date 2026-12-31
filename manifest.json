@@ -8,6 +8,30 @@
     "category": "Metadata",
     "versions": [
       {
+        "version": "0.1.4.7",
+        "changelog": "- Fix Workflow",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.7/StashVFS_0.1.4.7_jellyfin-12.zip",
+        "checksum": "e887e4201d926808b4abcc30a174d425",
+        "timestamp": "2026-12-31T23:10:02Z"
+      },
+      {
+        "version": "0.1.4.7",
+        "changelog": "- Fix Workflow",
+        "targetAbi": "10.11.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.7/StashVFS_0.1.4.7_jellyfin-10.11.zip",
+        "checksum": "35f31497bfa7b1060a15590d3b926164",
+        "timestamp": "2026-12-31T23:10:03Z"
+      },
+      {
+        "version": "0.1.4.7",
+        "changelog": "- Fix Workflow",
+        "targetAbi": "10.10.0.0",
+        "sourceUrl": "https://github.com/baduserrr/StashVFS/releases/download/v0.1.4.7/StashVFS_0.1.4.7_jellyfin-10.10.zip",
+        "checksum": "09614e79c61051a447b362be74e5b5aa",
+        "timestamp": "2026-12-31T23:10:04Z"
+      },
+      {
         "version": "0.1.4.5",
         "changelog": "- Artists in converted libraries take details and pictures only from Stash, and are locked to it.\n- Fixed artist pictures disappearing on refresh, and not updating after a change in Stash.\n- TMDb and other links are removed from those artists.\n- Changed Stash data now shows after a scheduled sync, without a manual refresh.\n- The repository URL is written into README.md on each server again.\n- GitHub and Gitea each keep their own `manifest.json` with their own links. `manifest-gitea.json` is no longer used.",
         "targetAbi": "12.0.0.0",
